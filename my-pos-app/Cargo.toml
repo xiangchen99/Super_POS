@@ -1,0 +1,3 @@
+[workspace]
+members = ["pos-core", "src-tauri"]
+resolver = "2"
