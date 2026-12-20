@@ -28,13 +28,17 @@ interface HomeScreenProps {
   unpaidCount: number
   hasDraft: boolean
   toggleLang: () => void
+  onDineIn: () => void
   onWalkIn: () => void
+  onDelivery: () => void
   onTel: () => void
+  onDrivers: () => void
   onSearch: () => void
   onChangeOrder: () => void
   onPayment: () => void
   onReports: () => void
   onDataManager: () => void
+  onOpenDrawer: () => void
   onClear: () => void
   onNotice: (message: string) => void
 }
@@ -46,13 +50,17 @@ export default function HomeScreen({
   unpaidCount,
   hasDraft,
   toggleLang,
+  onDineIn,
   onWalkIn,
+  onDelivery,
   onTel,
+  onDrivers,
   onSearch,
   onChangeOrder,
   onPayment,
   onReports,
   onDataManager,
+  onOpenDrawer,
   onClear,
   onNotice
 }: HomeScreenProps) {
@@ -63,8 +71,8 @@ export default function HomeScreen({
     <main className="home-screen">
       <div className="home-calligraphy" aria-hidden="true">
         <span className="home-kanji">餐</span>
-        <span className="home-seal home-seal-1">吉色茶力兰天</span>
-        <span className="home-seal home-seal-2">和风力茶清香远</span>
+        <span className="home-seal home-seal-1">金龙餐厅</span>
+        <span className="home-seal home-seal-2">欢迎光临</span>
       </div>
 
       {demo && <span className="home-demo-badge">{STRINGS[lang].demoBadge}</span>}
@@ -91,7 +99,7 @@ export default function HomeScreen({
 
         <div className="home-center">
           <div className="home-main-grid">
-            <button type="button" className="green-tile main-tile" disabled={busy} onClick={() => notAvailable(t.dineIn)}>
+            <button type="button" className="green-tile main-tile" disabled={busy} onClick={onDineIn}>
               <span>{t.dineIn}</span>
               <DineInIcon />
             </button>
@@ -99,7 +107,7 @@ export default function HomeScreen({
               <span>{t.walkIn}</span>
               <WalkInIcon />
             </button>
-            <button type="button" className="green-tile main-tile" disabled={busy} onClick={() => notAvailable(t.delivery)}>
+            <button type="button" className="green-tile main-tile" disabled={busy} onClick={onDelivery}>
               <span>{t.delivery}</span>
               <DeliveryIcon />
             </button>
@@ -123,7 +131,7 @@ export default function HomeScreen({
               <span>{t.langSwitch}</span>
               <FlagsIcon />
             </button>
-            <button type="button" className="green-tile bottom-tile" disabled={busy} onClick={() => notAvailable(t.open)}>
+            <button type="button" className="green-tile bottom-tile" disabled={busy} onClick={onOpenDrawer}>
               <span>{t.open}</span>
               <DrawerIcon />
             </button>
@@ -139,11 +147,11 @@ export default function HomeScreen({
         </div>
 
         <div className="home-col-right">
-          <button type="button" className="green-tile side-tile" disabled={busy} onClick={() => notAvailable(t.assignDriver)}>
+          <button type="button" className="green-tile side-tile" disabled={busy} onClick={onDrivers}>
             <span>{t.assignDriver}</span>
             <DriverIcon />
           </button>
-          <button type="button" className="green-tile side-tile" disabled={busy} onClick={() => notAvailable(t.map)}>
+          <button type="button" className="green-tile side-tile" disabled={busy} onClick={onDrivers}>
             <span>{t.map}</span>
             <MapIcon />
           </button>

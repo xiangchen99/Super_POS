@@ -1,15 +1,16 @@
 import { useState } from 'react'
 import Dialog from './Dialog'
 import { CashBillIcon, FlagsIcon, PrinterIcon, SaveFloppyIcon } from './Icons'
-import type { Cents, Draft, DraftEdit, MenuItem, Register, Totals } from './contracts'
-import { REFERENCE_CONDIMENTS, STRINGS, localizedName } from './i18n'
+import type { ActiveTicket, Catalog, Cents, Draft, DraftEdit, Line, MenuItem, Totals } from './contracts'
+import { REFERENCE_CONDIMENTS, RICE_LOMEIN_CONDIMENTS, STRINGS, localizedName } from './i18n'
 import type { Lang } from './i18n'
 import { lineAmount, money } from './register'
 
 export type CheckoutTarget = { id: Draft['id']; total: Cents; number?: number }
 
 interface TicketPanelProps {
-  register: Register
+  ticket: ActiveTicket
+  taxConfigured: boolean
   lang: Lang
   busy: boolean
   selectedLineId: string | null
@@ -22,7 +23,8 @@ interface TicketPanelProps {
 }
 
 function TicketPanel({
-  register,
+  ticket,
+  taxConfigured,
   lang,
   busy,
   selectedLineId,
@@ -33,9 +35,8 @@ function TicketPanel({
   onOrderTypeClick,
   onNotice
 }: TicketPanelProps) {
-  const { draft, draftTotals, catalog } = register
   const t = STRINGS[lang].checkout
-  const lines = draft.lines
+  const lines = ticket.lines
   const activeIndex = lines.findIndex((line) => line.id === selectedLineId)
   const resolvedIndex = activeIndex >= 0 ? activeIndex : lines.length > 0 ? lines.length - 1 : -1
   const activeLine = resolvedIndex >= 0 ? lines[resolvedIndex] : null
@@ -58,12 +59,22 @@ function TicketPanel({
   return (
     <aside className="ticket-sidebar" aria-label="Ticket">
       <div className="ticket-order-header">
-        <strong>{draft.details.kind === 'phonePickup' ? t.pickUp : t.walkIn}</strong>
-        {draft.details.kind === 'phonePickup' && (draft.details.name || draft.details.phone) && (
-          <span className="ticket-customer-tag">
-            {draft.details.name} {draft.details.phone}
-          </span>
-        )}
+        <strong>
+          {ticket.details.kind === 'phonePickup'
+            ? t.pickUp
+            : ticket.details.kind === 'delivery'
+              ? STRINGS[lang].home.delivery
+              : ticket.details.kind === 'dineIn'
+                ? `${STRINGS[lang].home.dineIn} ${ticket.details.table} (${ticket.details.guests})`
+                : t.walkIn}
+          {ticket.number !== null ? ` #${ticket.number}` : ''}
+        </strong>
+        {(ticket.details.kind === 'phonePickup' || ticket.details.kind === 'delivery') &&
+          (ticket.details.name || ticket.details.phone) && (
+            <span className="ticket-customer-tag">
+              {ticket.details.name} {ticket.details.phone}
+            </span>
+          )}
       </div>
 
       <div className="ticket-lines-box">
@@ -81,7 +92,10 @@ function TicketPanel({
               >
                 <span className="ticket-line-qty">{line.quantity}</span>
                 <span className="ticket-line-name">
-                  <span>{localizedName(line, lang)}</span>
+                  <span>
+                    {localizedName(line, lang)}
+                    {(line.sentQuantity ?? 0) > 0 && <small className="sent-badge"> {STRINGS[lang].phase1.sentBadge}</small>}
+                  </span>
                   {line.modifiers.length > 0 && (
                     <small className="ticket-line-mods">
                       {line.modifiers.map((mod) => localizedName(mod, lang)).join(', ')}
@@ -100,20 +114,39 @@ function TicketPanel({
           <span>
             {t.itemCount}:{itemCount}
           </span>
-          {catalog.taxMilliPercent === null && <span className="ticket-tax-warn">!</span>}
+          {!taxConfigured && <span className="ticket-tax-warn">!</span>}
         </div>
+        {((ticket.totals.discount ?? 0) > 0 || (ticket.totals.deliveryFee ?? 0) > 0 || (ticket.totals.tip ?? 0) > 0) && (
+          <div className="ticket-adj-strip">
+            {(ticket.totals.discount ?? 0) > 0 && (
+              <span>
+                {STRINGS[lang].phase1.discountLabel}: −{money(ticket.totals.discount ?? 0)}
+              </span>
+            )}
+            {(ticket.totals.deliveryFee ?? 0) > 0 && (
+              <span>
+                {STRINGS[lang].phase2.deliveryFeeLabel}: +{money(ticket.totals.deliveryFee ?? 0)}
+              </span>
+            )}
+            {(ticket.totals.tip ?? 0) > 0 && (
+              <span>
+                {STRINGS[lang].phase1.tipLabel}: +{money(ticket.totals.tip ?? 0)}
+              </span>
+            )}
+          </div>
+        )}
         <div className="ticket-totals-grid">
           <div className="ticket-total-cell">
             <span>{t.subTotal}</span>
-            <strong>{(draftTotals.subtotal / 100).toFixed(2)}</strong>
+            <strong>{(ticket.totals.subtotal / 100).toFixed(2)}</strong>
           </div>
           <div className="ticket-total-cell">
             <span>{t.tax}</span>
-            <strong>{catalog.taxMilliPercent === null ? '—' : (draftTotals.tax / 100).toFixed(2)}</strong>
+            <strong>{!taxConfigured ? '—' : (ticket.totals.tax / 100).toFixed(2)}</strong>
           </div>
           <div className="ticket-total-cell total-col">
             <span>{t.total}</span>
-            <strong>{(draftTotals.total / 100).toFixed(2)}</strong>
+            <strong>{(ticket.totals.total / 100).toFixed(2)}</strong>
           </div>
         </div>
       </div>
@@ -143,8 +176,13 @@ function TicketPanel({
           {STRINGS[lang].cancel}
         </button>
         <div className="ticket-mid-stack">
-          <button type="button" className="silver-btn ticket-no-btn" disabled={busy} onClick={() => onNotice(STRINGS[lang].notAvailable('NO.'))}>
-            NO.
+          <button
+            type="button"
+            className="silver-btn ticket-no-btn"
+            disabled={busy}
+            onClick={() => onNotice(ticket.number !== null ? `#${ticket.number}` : '—')}
+          >
+            {ticket.number !== null ? `NO.${ticket.number}` : 'NO.'}
           </button>
           <button type="button" className="silver-btn ticket-lang-btn" disabled={busy} onClick={toggleLang}>
             <FlagsIcon compact />
@@ -160,20 +198,28 @@ function TicketPanel({
 }
 
 interface CheckoutProps {
-  register: Register
+  catalog: Catalog
+  ticket: ActiveTicket
   lang: Lang
   busy: boolean
+  selectedLineId: string | null
+  selectLine: (lineId: string | null) => void
   edit: (edit: DraftEdit) => void
   chooseModifiers: (item: MenuItem) => void
   openCondiments: () => void
+  openSpecialCondiment: () => void
+  openSpecialDish: () => void
+  openModifyPrice: () => void
   openFunction: () => void
   openCustomer: () => void
   openSearch: () => void
   openHome: () => void
   openMenu: () => void
-  reset: () => void
+  newOrder: () => void
   saveTicket: () => void
   sendOrder: () => void
+  sendPart: () => void
+  togglePercentOff: (basisPoints: number) => void
   payTicket: () => void
   printTicket: () => void
   toggleLang: () => void
@@ -185,32 +231,40 @@ const QUICK_PER_PAGE = 9
 const CATS_PER_PAGE = 14
 
 export default function Checkout({
-  register,
+  catalog,
+  ticket,
   lang,
   busy,
+  selectedLineId,
+  selectLine,
   edit,
   chooseModifiers,
   openCondiments,
+  openSpecialCondiment,
+  openSpecialDish,
+  openModifyPrice,
   openFunction,
   openCustomer,
   openSearch,
   openHome,
   openMenu,
-  reset,
+  newOrder,
   saveTicket,
   sendOrder,
+  sendPart,
+  togglePercentOff,
   payTicket,
   printTicket,
   toggleLang,
   onNotice
 }: CheckoutProps) {
-  const { catalog, draft } = register
   const t = STRINGS[lang].checkout
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(catalog.categories[0]?.id ?? null)
   const [itemPage, setItemPage] = useState(0)
   const [quickPage, setQuickPage] = useState(0)
   const [catPage, setCatPage] = useState(0)
-  const [selectedLineId, setSelectedLineId] = useState<string | null>(null)
+  const off10Active = ticket.discount?.kind === 'percent' && ticket.discount.basisPoints === 1000
+  const off20Active = ticket.discount?.kind === 'percent' && ticket.discount.basisPoints === 2000
 
   const activeCategory = catalog.categories.some((c) => c.id === selectedCategoryId)
     ? selectedCategoryId
@@ -245,7 +299,7 @@ export default function Checkout({
   }
 
   function handleOrderTypeClick() {
-    if (draft.details.kind === 'walkIn') {
+    if (ticket.details.kind === 'walkIn') {
       edit({ kind: 'phonePickup' })
       openCustomer()
     } else {
@@ -253,16 +307,15 @@ export default function Checkout({
     }
   }
 
-  const notAvailable = (label: string) => onNotice(STRINGS[lang].notAvailable(label))
-
   return (
     <main className="checkout-pos">
       <TicketPanel
-        register={register}
+        ticket={ticket}
+        taxConfigured={catalog.taxMilliPercent !== null}
         lang={lang}
         busy={busy}
         selectedLineId={selectedLineId}
-        selectLine={setSelectedLineId}
+        selectLine={selectLine}
         edit={edit}
         onExit={openHome}
         toggleLang={toggleLang}
@@ -303,19 +356,29 @@ export default function Checkout({
           <button type="button" className="silver-btn util-btn" disabled={busy} onClick={openCondiments}>
             {t.condiment}
           </button>
-          <button type="button" className="silver-btn util-btn" disabled={busy} onClick={() => notAvailable(t.specialCondiment)}>
+          <button type="button" className="silver-btn util-btn" disabled={busy} onClick={openSpecialCondiment}>
             {t.specialCondiment}
           </button>
-          <button type="button" className="silver-btn util-btn" disabled={busy} onClick={() => notAvailable(t.specialDish)}>
+          <button type="button" className="silver-btn util-btn" disabled={busy} onClick={openSpecialDish}>
             {t.specialDish}
           </button>
           <button type="button" className="silver-btn util-btn" disabled>
             ------
           </button>
-          <button type="button" className="silver-btn util-btn" disabled={busy} onClick={() => notAvailable(t.off10)}>
+          <button
+            type="button"
+            className={off10Active ? 'orange-tab-btn util-btn' : 'silver-btn util-btn'}
+            disabled={busy}
+            onClick={() => togglePercentOff(1000)}
+          >
             {t.off10}
           </button>
-          <button type="button" className="silver-btn util-btn" disabled={busy} onClick={() => notAvailable(t.off20)}>
+          <button
+            type="button"
+            className={off20Active ? 'orange-tab-btn util-btn' : 'silver-btn util-btn'}
+            disabled={busy}
+            onClick={() => togglePercentOff(2000)}
+          >
             {t.off20}
           </button>
           <button
@@ -367,7 +430,7 @@ export default function Checkout({
               <div key={`qe2-${idx}`} className="teal-slot" aria-hidden="true" />
             )
           )}
-          <button type="button" className="silver-btn quick-ctrl" disabled={busy} onClick={() => notAvailable(t.modifyPrice)}>
+          <button type="button" className="silver-btn quick-ctrl" disabled={busy} onClick={openModifyPrice}>
             {t.modifyPrice}
           </button>
           <button
@@ -393,10 +456,10 @@ export default function Checkout({
             <button type="button" className="silver-btn action-btn" disabled={busy} onClick={openFunction}>
               {t.functionBtn}
             </button>
-            <button type="button" className="silver-btn action-btn" disabled={busy} onClick={reset}>
+            <button type="button" className="silver-btn action-btn" disabled={busy} onClick={newOrder}>
               {t.newOrder}
             </button>
-            <button type="button" className="silver-btn action-btn" disabled={busy} onClick={() => notAvailable(t.sendPart)}>
+            <button type="button" className="silver-btn action-btn" disabled={busy} onClick={sendPart}>
               {t.sendPart}
             </button>
             <button type="button" className="red-pos-btn action-btn" disabled={busy} onClick={openHome}>
@@ -417,7 +480,7 @@ export default function Checkout({
           <button
             type="button"
             className="silver-btn tall-action-btn"
-            disabled={busy || !draft.lines.length || catalog.taxMilliPercent === null}
+            disabled={busy || !ticket.lines.length || catalog.taxMilliPercent === null}
             onClick={sendOrder}
           >
             <PrinterIcon />
@@ -426,7 +489,7 @@ export default function Checkout({
           <button
             type="button"
             className="green-pay-btn tall-action-btn"
-            disabled={busy || !draft.lines.length || catalog.taxMilliPercent === null}
+            disabled={busy || !ticket.lines.length || catalog.taxMilliPercent === null}
             onClick={payTicket}
           >
             <CashBillIcon wide />
@@ -485,12 +548,36 @@ export function FunctionDialog({
   busy,
   close,
   openCustomer,
+  openCombine,
+  openSplit,
+  openTransfer,
+  openModifyPrice,
+  onFreeLine,
+  openTip,
+  openDiscount,
+  openDeliveryFee,
+  openGuests,
+  openDetailInfo,
+  openSpecialDish,
+  sendPart,
   onNotice
 }: {
   lang: Lang
   busy: boolean
   close: () => void
   openCustomer: () => void
+  openCombine: () => void
+  openSplit: () => void
+  openTransfer: () => void
+  openModifyPrice: () => void
+  onFreeLine: () => void
+  openTip: () => void
+  openDiscount: () => void
+  openDeliveryFee: () => void
+  openGuests: () => void
+  openDetailInfo: () => void
+  openSpecialDish: () => void
+  sendPart: () => void
   onNotice: (message: string) => void
 }) {
   const t = STRINGS[lang].fn
@@ -499,23 +586,23 @@ export function FunctionDialog({
     onNotice(STRINGS[lang].notAvailable(label))
   }
   const items: { label: string; action: () => void; danger?: boolean; primary?: boolean }[] = [
-    { label: t.combineTickets, action: () => stub(t.combineTickets), primary: true },
-    { label: t.modifyPrice, action: () => stub(t.modifyPrice) },
+    { label: t.combineTickets, action: () => { close(); openCombine() }, primary: true },
+    { label: t.modifyPrice, action: () => { close(); openModifyPrice() } },
     { label: t.changeServer, action: () => stub(t.changeServer) },
-    { label: t.splitTicket, action: () => stub(t.splitTicket) },
-    { label: t.free, action: () => stub(t.free) },
-    { label: t.tip, action: () => stub(t.tip) },
-    { label: t.transferDish, action: () => stub(t.transferDish) },
-    { label: t.gratuity, action: () => stub(t.gratuity) },
-    { label: t.coupon, action: () => stub(t.coupon) },
-    { label: t.discount, action: () => stub(t.discount) },
-    { label: t.deliveryCharge, action: () => stub(t.deliveryCharge) },
-    { label: t.changeGuests, action: () => stub(t.changeGuests) },
-    { label: t.detailInfo, action: () => stub(t.detailInfo) },
+    { label: t.splitTicket, action: () => { close(); openSplit() } },
+    { label: t.free, action: () => { close(); onFreeLine() } },
+    { label: t.tip, action: () => { close(); openTip() } },
+    { label: t.transferDish, action: () => { close(); openTransfer() } },
+    { label: t.gratuity, action: () => { close(); openTip() } },
+    { label: t.coupon, action: () => { close(); openDiscount() } },
+    { label: t.discount, action: () => { close(); openDiscount() } },
+    { label: t.deliveryCharge, action: () => { close(); openDeliveryFee() } },
+    { label: t.changeGuests, action: () => { close(); openGuests() } },
+    { label: t.detailInfo, action: () => { close(); openDetailInfo() } },
     { label: t.customerInfo, action: () => { close(); openCustomer() } },
     { label: t.time, action: () => { close(); openCustomer() } },
-    { label: t.specialDish, action: () => stub(t.specialDish) },
-    { label: t.sendPart, action: () => stub(t.sendPart) },
+    { label: t.specialDish, action: () => { close(); openSpecialDish() } },
+    { label: t.sendPart, action: () => { close(); sendPart() } },
     { label: t.close, action: close, danger: true }
   ]
 
@@ -542,13 +629,18 @@ const LETTER_GROUPS = ['A B C D E', 'F G H I J', 'K L M N O', 'P Q R S T', 'U V 
 const UPCHARGES = ['0.5', '1', '1.5', '2', '2.5', '3', '3.5', '0']
 
 interface CondimentScreenProps {
-  register: Register
+  ticket: ActiveTicket
+  taxConfigured: boolean
   item: MenuItem | null
   lang: Lang
   busy: boolean
   error: string | null
+  selectedLineId: string | null
+  selectLine: (lineId: string | null) => void
   edit: (edit: DraftEdit) => void
   addWithOptions: (item: MenuItem, options: string[]) => void
+  openSpecialCondiment: () => void
+  openModifyPrice: () => void
   onExit: () => void
   toggleLang: () => void
   onOrderTypeClick: () => void
@@ -557,13 +649,18 @@ interface CondimentScreenProps {
 }
 
 export function CondimentScreen({
-  register,
+  ticket,
+  taxConfigured,
   item,
   lang,
   busy,
   error,
+  selectedLineId,
+  selectLine,
   edit,
   addWithOptions,
+  openSpecialCondiment,
+  openModifyPrice,
   onExit,
   toggleLang,
   onOrderTypeClick,
@@ -571,18 +668,38 @@ export function CondimentScreen({
   onNotice
 }: CondimentScreenProps) {
   const t = STRINGS[lang].condiments
-  const prefixes = [t.with, t.add, t.no, t.less, t.more, t.only, t.switchOpt, t.split]
+  const prefixesEn = ['With', 'Add', 'NO', 'Less', 'More', 'Only', 'Switch', 'Split']
+  const prefixesZh = ['加', '另加', '不要', '少', '多', '只要', '换', '分开']
+  const prefixes = lang === 'zh' ? prefixesZh : prefixesEn
   const [activePrefix, setActivePrefix] = useState(0)
   const [activeLetter, setActiveLetter] = useState<string | null>(null)
+  const [activeRefTab, setActiveRefTab] = useState<'meat' | 'rice'>('meat')
+  const [upcharge, setUpcharge] = useState<string>('0')
   const [activeGroupId, setActiveGroupId] = useState<string | null>(item?.groups[0]?.id ?? null)
   const [choices, setChoices] = useState<Record<string, string>>({})
-  const [selectedLineId, setSelectedLineId] = useState<string | null>(null)
 
   const currentGroup = item?.groups.find((group) => group.id === activeGroupId) ?? item?.groups[0] ?? null
   const ready = item ? item.groups.every((group) => !group.required || Boolean(choices[group.id])) : false
+  const refSource = activeRefTab === 'meat' ? REFERENCE_CONDIMENTS : RICE_LOMEIN_CONDIMENTS
   const filteredRef = activeLetter
-    ? REFERENCE_CONDIMENTS.filter((c) => c.group === activeLetter)
-    : REFERENCE_CONDIMENTS
+    ? refSource.filter((c) => c.group === activeLetter)
+    : refSource
+
+  const activeLine: Line | undefined =
+    ticket.lines.find((line) => line.id === selectedLineId) ?? ticket.lines.at(-1)
+
+  function applyRefCondiment(cond: { label: string; zh: string }) {
+    if (!activeLine) {
+      onNotice(STRINGS[lang].checkout.noSelection)
+      return
+    }
+    const priceCents = Math.round(Number(upcharge) * 100)
+    const name = `${prefixesEn[activePrefix]} ${cond.label}`
+    const nameZh = `${prefixesZh[activePrefix]}${cond.zh}`
+    edit({ kind: 'addCondiment', lineId: activeLine.id, name, nameZh, price: priceCents })
+    setUpcharge('0')
+    onNotice(STRINGS[lang].phase1.addedCondiment(lang === 'zh' ? nameZh : name))
+  }
 
   const gridSlots = 28
   const paddedOptions = currentGroup
@@ -592,11 +709,12 @@ export function CondimentScreen({
   return (
     <main className="checkout-pos condiment-pos">
       <TicketPanel
-        register={register}
+        ticket={ticket}
+        taxConfigured={taxConfigured}
         lang={lang}
         busy={busy}
         selectedLineId={selectedLineId}
-        selectLine={setSelectedLineId}
+        selectLine={selectLine}
         edit={edit}
         onExit={onExit}
         toggleLang={toggleLang}
@@ -640,10 +758,18 @@ export function CondimentScreen({
               })
             ) : (
               <>
-                <button type="button" className="silver-btn group-tab active" onClick={() => setActiveLetter(null)}>
+                <button
+                  type="button"
+                  className={activeRefTab === 'meat' ? 'silver-btn group-tab active' : 'silver-btn group-tab'}
+                  onClick={() => { setActiveRefTab('meat'); setActiveLetter(null) }}
+                >
                   {t.meatVeg}
                 </button>
-                <button type="button" className="silver-btn group-tab" onClick={() => onNotice(STRINGS[lang].notAvailable(t.riceLoMein))}>
+                <button
+                  type="button"
+                  className={activeRefTab === 'rice' ? 'silver-btn group-tab active' : 'silver-btn group-tab'}
+                  onClick={() => { setActiveRefTab('rice'); setActiveLetter(null) }}
+                >
                   {t.riceLoMein}
                 </button>
               </>
@@ -703,7 +829,7 @@ export function CondimentScreen({
                       type="button"
                       key={cond.label}
                       className="teal-btn cond-tile"
-                      onClick={() => onNotice(STRINGS[lang].notAvailable(lang === 'zh' ? cond.zh : cond.label))}
+                      onClick={() => applyRefCondiment(cond)}
                     >
                       {lang === 'zh' ? cond.zh : cond.label}
                     </button>
@@ -735,10 +861,10 @@ export function CondimentScreen({
             </button>
           ) : (
             <>
-              <button type="button" className="silver-btn cond-bottom-btn" onClick={() => onNotice(STRINGS[lang].notAvailable(t.specialCondiment))}>
+              <button type="button" className="silver-btn cond-bottom-btn" onClick={openSpecialCondiment}>
                 {t.specialCondiment}
               </button>
-              <button type="button" className="silver-btn cond-bottom-btn" onClick={() => onNotice(STRINGS[lang].notAvailable(t.modifyPrice))}>
+              <button type="button" className="silver-btn cond-bottom-btn" onClick={openModifyPrice}>
                 {t.modifyPrice}
               </button>
             </>
@@ -747,8 +873,8 @@ export function CondimentScreen({
             <button
               type="button"
               key={val}
-              className="silver-btn cond-price-btn"
-              onClick={() => onNotice(STRINGS[lang].notAvailable(`+${val}`))}
+              className={upcharge === val && val !== '0' ? 'orange-tab-btn cond-price-btn' : 'silver-btn cond-price-btn'}
+              onClick={() => setUpcharge(val)}
             >
               {val}
             </button>
@@ -764,16 +890,35 @@ export function CondimentScreen({
 
 export function TotalRows({ totals, lang, taxConfigured = true }: { totals: Totals; lang: Lang; taxConfigured?: boolean }) {
   const t = STRINGS[lang].checkout
+  const p = STRINGS[lang].phase1
   return (
     <dl className="total-rows">
       <div>
         <dt>{t.subTotal}</dt>
         <dd>{money(totals.subtotal)}</dd>
       </div>
+      {(totals.discount ?? 0) > 0 && (
+        <div>
+          <dt>{p.discountLabel}</dt>
+          <dd>−{money(totals.discount ?? 0)}</dd>
+        </div>
+      )}
       <div>
         <dt>{t.tax}</dt>
         <dd>{taxConfigured ? money(totals.tax) : '—'}</dd>
       </div>
+      {(totals.deliveryFee ?? 0) > 0 && (
+        <div>
+          <dt>{STRINGS[lang].phase2.deliveryFeeLabel}</dt>
+          <dd>{money(totals.deliveryFee ?? 0)}</dd>
+        </div>
+      )}
+      {(totals.tip ?? 0) > 0 && (
+        <div>
+          <dt>{p.tipLabel}</dt>
+          <dd>{money(totals.tip ?? 0)}</dd>
+        </div>
+      )}
       <div className="total">
         <dt>{t.total}</dt>
         <dd>{money(totals.total)}</dd>

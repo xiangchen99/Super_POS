@@ -206,6 +206,11 @@ export interface Strings {
     loading: string
     noOrders: string
     orderNotFound: (num: string) => string
+    payModeBanner: string
+    modifyModeBanner: string
+    emptyOrderPay: string
+    orderSavedNotice: (num: number) => string
+    itemCountShort: (count: number) => string
   }
   detail: {
     deleteOrder: string
@@ -334,6 +339,120 @@ export interface Strings {
     cancelOrder: string
     cancelledNotice: (num: number) => string
   }
+  phase1: {
+    specialDishTitle: string
+    specialCondimentTitle: string
+    modifyPriceTitle: string
+    discountTitle: string
+    tipTitle: string
+    percentMode: string
+    amountMode: string
+    clearDiscount: string
+    clearTip: string
+    discountLabel: string
+    tipLabel: string
+    taxable: string
+    apply: string
+    freeBtn: string
+    itemNameEn: string
+    itemNameZh: string
+    condimentNote: string
+    newPrice: string
+    unitPrice: string
+    upchargePrice: string
+    upchargeActive: (val: string) => string
+    unpaidTitle: (num: number) => string
+    unpaidBody: string
+    confirmUnpaid: string
+    reorderedNotice: (num: number) => string
+    reopenedUnpaidNotice: (num: number) => string
+    noNewItems: string
+    sentPartNotice: (num: number) => string
+    addedCondiment: (name: string) => string
+    enterName: string
+    enterValidPrice: string
+    sentBadge: string
+    newItemsTitle: string
+    saveFirstForDetail: string
+  }
+  phase2: {
+    deliveryFeeLabel: string
+    deliveryFeeTitle: string
+    guestsTitle: string
+    guestsLabel: (count: number) => string
+    tableLabel: (table: string) => string
+    dineInTitle: string
+    selectGuests: string
+    openTable: string
+    tableVacant: string
+    driverTitle: string
+    unassigned: string
+    allDeliveries: string
+    customDriver: string
+    assign: string
+    clearDriver: string
+    noDeliveries: string
+    driverSummary: string
+    driverAssignedNotice: (num: number, driver: string) => string
+    noAddressForMap: string
+    addressSwitched: (index: number, total: number) => string
+    noOtherAddress: string
+    customerSaved: string
+    onlyDeliveryFee: string
+    onlyDineInGuests: string
+  }
+  phase3: {
+    reportsTitle: string
+    today: string
+    yesterday: string
+    from: string
+    to: string
+    refresh: string
+    printReport: string
+    paidOrders: string
+    grandTotal: string
+    cashSales: string
+    cardSales: string
+    openUnpaid: string
+    voidOrders: string
+    byChannel: string
+    batchReportTitle: string
+    allDates: string
+    payCash: string
+    payCard: string
+    selectedCount: (count: number) => string
+    batchPaidNotice: (count: number) => string
+    combineTitle: (num: number) => string
+    combineHint: string
+    noOtherOpenOrders: string
+    combinedNotice: (num: number) => string
+    splitTitle: (num: number) => string
+    transferTitle: (num: number) => string
+    selectItems: string
+    selectTarget: string
+    splitAction: string
+    transferAction: string
+    splitCreatedNotice: (num: number) => string
+    transferredNotice: (num: number) => string
+    saveFirstForOp: string
+  }
+  phase4: {
+    printersTitle: string
+    receiptPrinter: string
+    kitchenPrinter: string
+    printerPlaceholder: string
+    autoOpenDrawer: string
+    detectPrinters: string
+    detectedPrinters: string
+    noPrintersDetected: string
+    testPrint: string
+    openDrawer: string
+    savePrintersHint: string
+    drawerOpenedNotice: string
+    testPrintSentNotice: (target: string) => string
+    escposSentNotice: (kind: string) => string
+    enterPrinterFirst: string
+  }
 }
 
 export const STRINGS: Record<Lang, Strings> = {
@@ -427,7 +546,7 @@ export const STRINGS: Record<Lang, Strings> = {
       coupon: 'Coupon',
       discount: 'Discount',
       deliveryCharge: 'Delivery Charge',
-      changeGuests: 'Change Number of Guest',
+      changeGuests: 'Change Number of Guests',
       detailInfo: 'Detail Info',
       customerInfo: "Customer's Info",
       time: 'Time',
@@ -461,14 +580,14 @@ export const STRINGS: Record<Lang, Strings> = {
       pickUp: 'Pick Up',
       otherAddress: 'Other Address',
       number: 'Number:',
-      city: 'City',
+      city: 'City:',
       street: 'Street:',
       zipCode: 'Zip Code:',
-      apt: '#',
+      apt: '#:',
       name: 'Name:',
       creditCard: 'Credit Card',
       note: 'Note:',
-      deliveryFee: 'Delivery',
+      deliveryFee: 'Fee:',
       promised: 'Time:',
       map: 'Map',
       viewDetail: 'View Detail',
@@ -503,8 +622,8 @@ export const STRINGS: Record<Lang, Strings> = {
       searchByOrderId: 'Search By OrderID',
       ok: 'OK',
       close: 'Close',
-      notSendOrder: 'Not Send Order',
-      waitingOrder: 'WaitingOrder',
+      notSendOrder: 'Not Sent',
+      waitingOrder: 'Waiting Order',
       cash: 'Cash',
       cards: 'Cards',
       online: 'Online',
@@ -519,7 +638,12 @@ export const STRINGS: Record<Lang, Strings> = {
       totalCount: (count) => `Total:${count}`,
       loading: 'Loading orders…',
       noOrders: 'No orders found.',
-      orderNotFound: (num) => `Order #${num} was not found.`
+      orderNotFound: (num) => `Order #${num} was not found.`,
+      payModeBanner: 'Select an unpaid order to take payment',
+      modifyModeBanner: 'Select an unpaid order to modify',
+      emptyOrderPay: 'This order has no items yet. Modify it to add items before taking payment.',
+      orderSavedNotice: (num) => `Order #${num} saved.`,
+      itemCountShort: (count) => `${count} item${count === 1 ? '' : 's'}`
     },
     detail: {
       deleteOrder: 'Delete Order',
@@ -648,6 +772,120 @@ export const STRINGS: Record<Lang, Strings> = {
       keepOrder: 'Keep Order',
       cancelOrder: 'Cancel Order',
       cancelledNotice: (num) => `Order #${num} cancelled.`
+    },
+    phase1: {
+      specialDishTitle: 'Special Dish',
+      specialCondimentTitle: 'Special Condiment',
+      modifyPriceTitle: 'Modify Price',
+      discountTitle: 'Discount / Coupon',
+      tipTitle: 'Tip / Gratuity',
+      percentMode: 'Percent (%)',
+      amountMode: 'Amount ($)',
+      clearDiscount: 'Clear Discount',
+      clearTip: 'Clear Tip',
+      discountLabel: 'Discount',
+      tipLabel: 'Tip',
+      taxable: 'Taxable',
+      apply: 'Apply',
+      freeBtn: 'Free ($0.00)',
+      itemNameEn: 'Item name (English)',
+      itemNameZh: 'Name (Simplified Chinese, optional)',
+      condimentNote: 'Condiment / note',
+      newPrice: 'New unit price ($)',
+      unitPrice: 'Unit price ($)',
+      upchargePrice: 'Upcharge ($)',
+      upchargeActive: (val) => `+$${val}`,
+      unpaidTitle: (num) => `Reopen order #${num} as unpaid?`,
+      unpaidBody: 'This changes the order status back to Unpaid so it can be modified or paid again.',
+      confirmUnpaid: 'Mark Unpaid',
+      reorderedNotice: (num) => `Reordered as new ticket #${num}.`,
+      reopenedUnpaidNotice: (num) => `Order #${num} reopened as unpaid.`,
+      noNewItems: 'No new items to send to the kitchen.',
+      sentPartNotice: (num) => `New items sent for #${num}.`,
+      addedCondiment: (name) => `Added: ${name.replace(/^Add\s+/i, '')}`,
+      enterName: 'Enter a name first.',
+      enterValidPrice: 'Enter a valid price ($0.00 to $10,000.00).',
+      sentBadge: '✓',
+      newItemsTitle: 'KITCHEN ADD-ON',
+      saveFirstForDetail: 'Add an item first to view order details.'
+    },
+    phase2: {
+      deliveryFeeLabel: 'Delivery',
+      deliveryFeeTitle: 'Delivery Charge',
+      guestsTitle: 'Change Number of Guests',
+      guestsLabel: (count) => `${count} Guest${count === 1 ? '' : 's'}`,
+      tableLabel: (table) => `Table ${table}`,
+      dineInTitle: 'Dine In · Tables',
+      selectGuests: 'Guests:',
+      openTable: 'Open',
+      tableVacant: 'Available',
+      driverTitle: 'Assign Driver · Deliveries',
+      unassigned: 'Unassigned',
+      allDeliveries: 'All Open',
+      customDriver: 'Driver name',
+      assign: 'Assign',
+      clearDriver: 'Clear Driver',
+      noDeliveries: 'No open delivery orders.',
+      driverSummary: 'Driver Summary',
+      driverAssignedNotice: (num, driver) => (driver ? `Order #${num} assigned to ${driver}.` : `Driver cleared on order #${num}.`),
+      noAddressForMap: 'No street address on this order.',
+      addressSwitched: (index, total) => `Address ${index} of ${total}`,
+      noOtherAddress: 'No additional saved addresses for this customer.',
+      customerSaved: 'Customer record saved.',
+      onlyDeliveryFee: 'Switch to Delivery before setting a delivery charge.',
+      onlyDineInGuests: 'Switch to Dine In before changing guest count.'
+    },
+    phase3: {
+      reportsTitle: 'Reports · Batch Summary',
+      today: 'Today',
+      yesterday: 'Yesterday',
+      from: 'From',
+      to: 'To',
+      refresh: 'Refresh',
+      printReport: 'Print Report',
+      paidOrders: 'Paid Orders',
+      grandTotal: 'Grand Total',
+      cashSales: 'Cash',
+      cardSales: 'Card',
+      openUnpaid: 'Open Unpaid',
+      voidOrders: 'Void / Cancelled',
+      byChannel: 'By Order Type',
+      batchReportTitle: 'BATCH REPORT',
+      allDates: 'All Dates',
+      payCash: 'Pay Cash',
+      payCard: 'Pay Card',
+      selectedCount: (count) => `${count} selected`,
+      batchPaidNotice: (count) => `${count} order(s) marked paid.`,
+      combineTitle: (num) => `Combine into #${num}`,
+      combineHint: 'Select another unpaid ticket to merge all of its items into this order:',
+      noOtherOpenOrders: 'No other unpaid orders available.',
+      combinedNotice: (num) => `Merged into order #${num}.`,
+      splitTitle: (num) => `Split Ticket #${num}`,
+      transferTitle: (num) => `Transfer Dishes from #${num}`,
+      selectItems: 'Select items to move:',
+      selectTarget: 'Choose destination ticket:',
+      splitAction: 'Split to New Ticket',
+      transferAction: 'Transfer Items',
+      splitCreatedNotice: (num) => `Created split ticket #${num}.`,
+      transferredNotice: (num) => `Transferred items to order #${num}.`,
+      saveFirstForOp: 'Add an item first to create a numbered ticket.'
+    },
+    phase4: {
+      printersTitle: 'Printers & Cash Drawer',
+      receiptPrinter: 'Receipt Printer',
+      kitchenPrinter: 'Kitchen Printer',
+      printerPlaceholder: 'Queue name or 192.168.1.50:9100',
+      autoOpenDrawer: 'Auto-open drawer on cash sale',
+      detectPrinters: 'Detect Printers',
+      detectedPrinters: 'Detected:',
+      noPrintersDetected: 'No system print queues found.',
+      testPrint: 'Test Print',
+      openDrawer: 'Open Drawer',
+      savePrintersHint: 'Use Save Menu above to store printer settings.',
+      drawerOpenedNotice: 'Cash drawer kick signal sent.',
+      testPrintSentNotice: (target) => `Test slip sent to ${target}.`,
+      escposSentNotice: (kind) => `Sent ${kind} slip to thermal printer.`,
+      enterPrinterFirst: 'Enter or select a printer first.'
     }
   },
   zh: {
@@ -832,7 +1070,12 @@ export const STRINGS: Record<Lang, Strings> = {
       totalCount: (count) => `共:${count}`,
       loading: '正在加载订单…',
       noOrders: '暂无订单。',
-      orderNotFound: (num) => `未找到订单 #${num}。`
+      orderNotFound: (num) => `未找到订单 #${num}。`,
+      payModeBanner: '请选择要付款的未付订单',
+      modifyModeBanner: '请选择要修改的未付订单',
+      emptyOrderPay: '该订单暂无菜品，请先修改订单添加菜品后再收款。',
+      orderSavedNotice: (num) => `订单 #${num} 已保存。`,
+      itemCountShort: (count) => `${count} 项`
     },
     detail: {
       deleteOrder: '删单',
@@ -960,6 +1203,120 @@ export const STRINGS: Record<Lang, Strings> = {
       keepOrder: '保留订单',
       cancelOrder: '确认取消',
       cancelledNotice: (num) => `订单 #${num} 已取消。`
+    },
+    phase1: {
+      specialDishTitle: '特别菜',
+      specialCondimentTitle: '特殊配料',
+      modifyPriceTitle: '改价',
+      discountTitle: '折扣 / 优惠券',
+      tipTitle: '小费 / 服务费',
+      percentMode: '百分比 (%)',
+      amountMode: '金额 ($)',
+      clearDiscount: '清除折扣',
+      clearTip: '清除小费',
+      discountLabel: '折扣',
+      tipLabel: '小费',
+      taxable: '含税',
+      apply: '应用',
+      freeBtn: '免单 ($0.00)',
+      itemNameEn: '菜名（英文）',
+      itemNameZh: '菜名（简体中文，可选）',
+      condimentNote: '配料 / 备注',
+      newPrice: '新单价 ($)',
+      unitPrice: '单价 ($)',
+      upchargePrice: '加价 ($)',
+      upchargeActive: (val) => `+$${val}`,
+      unpaidTitle: (num) => `将订单 #${num} 改回未付？`,
+      unpaidBody: '这将把订单状态改回“未付”，以便修改或重新付款。',
+      confirmUnpaid: '改回未付',
+      reorderedNotice: (num) => `已重下为新单 #${num}。`,
+      reopenedUnpaidNotice: (num) => `订单 #${num} 已改回未付。`,
+      noNewItems: '没有新增菜品需要分送厨房。',
+      sentPartNotice: (num) => `订单 #${num} 新增菜品已送厨房。`,
+      addedCondiment: (name) => `已添加：${name}`,
+      enterName: '请先输入名称。',
+      enterValidPrice: '请输入有效金额（$0.00 - $10,000.00）。',
+      sentBadge: '✓',
+      newItemsTitle: '厨房加菜',
+      saveFirstForDetail: '请先添加菜品再查看详情。'
+    },
+    phase2: {
+      deliveryFeeLabel: '外卖费',
+      deliveryFeeTitle: '外卖费',
+      guestsTitle: '修改人数',
+      guestsLabel: (count) => `${count} 位`,
+      tableLabel: (table) => `${table} 桌`,
+      dineInTitle: '堂吃 · 桌台',
+      selectGuests: '人数:',
+      openTable: '空桌',
+      tableVacant: '空闲',
+      driverTitle: '分配司机 · 外卖调度',
+      unassigned: '未分配',
+      allDeliveries: '全部外卖',
+      customDriver: '司机姓名',
+      assign: '分配',
+      clearDriver: '取消分配',
+      noDeliveries: '暂无待配送的外卖订单。',
+      driverSummary: '司机汇总',
+      driverAssignedNotice: (num, driver) => (driver ? `订单 #${num} 已分配给 ${driver}。` : `订单 #${num} 已取消司机分配。`),
+      noAddressForMap: '此订单暂无街道地址。',
+      addressSwitched: (index, total) => `地址 ${index} / ${total}`,
+      noOtherAddress: '该顾客没有其他已保存地址。',
+      customerSaved: '顾客资料已保存。',
+      onlyDeliveryFee: '请先切换到外卖模式再设置外卖费。',
+      onlyDineInGuests: '请先切换到堂吃模式再修改人数。'
+    },
+    phase3: {
+      reportsTitle: '查账 · 日结报表',
+      today: '今天',
+      yesterday: '昨天',
+      from: '开始',
+      to: '结束',
+      refresh: '刷新',
+      printReport: '打印报表',
+      paidOrders: '已付单数',
+      grandTotal: '营业总额',
+      cashSales: '现金',
+      cardSales: '刷卡',
+      openUnpaid: '未付订单',
+      voidOrders: '作废订单',
+      byChannel: '按订单类型',
+      batchReportTitle: '日结报表',
+      allDates: '全部日期',
+      payCash: '现金结算',
+      payCard: '刷卡结算',
+      selectedCount: (count) => `已选 ${count} 单`,
+      batchPaidNotice: (count) => `已批量结算 ${count} 单。`,
+      combineTitle: (num) => `合并到订单 #${num}`,
+      combineHint: '选择另一张未付订单，将其菜品合并到当前订单：',
+      noOtherOpenOrders: '暂无其他未付订单可合并。',
+      combinedNotice: (num) => `已合并到订单 #${num}。`,
+      splitTitle: (num) => `分单 · #${num}`,
+      transferTitle: (num) => `转菜 · #${num}`,
+      selectItems: '选择要移动的菜品：',
+      selectTarget: '选择目标订单：',
+      splitAction: '拆分为新订单',
+      transferAction: '转移菜品',
+      splitCreatedNotice: (num) => `已拆分为新订单 #${num}。`,
+      transferredNotice: (num) => `已转移菜品至订单 #${num}。`,
+      saveFirstForOp: '请先添加菜品生成订单号。'
+    },
+    phase4: {
+      printersTitle: '打印机与钱箱',
+      receiptPrinter: '收据打印机',
+      kitchenPrinter: '厨房打印机',
+      printerPlaceholder: '打印机名称 或 192.168.1.50:9100',
+      autoOpenDrawer: '现金结账时自动弹开钱箱',
+      detectPrinters: '检测打印机',
+      detectedPrinters: '已检测到：',
+      noPrintersDetected: '未检测到系统打印机队列。',
+      testPrint: '测试打印',
+      openDrawer: '开钱箱',
+      savePrintersHint: '请点击上方“保存”以保存打印机设置。',
+      drawerOpenedNotice: '已发送开钱箱指令。',
+      testPrintSentNotice: (target) => `测试小票已发送至 ${target}。`,
+      escposSentNotice: (kind) => `已发送${kind}小票至热敏打印机。`,
+      enterPrinterFirst: '请先输入或选择打印机。'
     }
   }
 }
@@ -968,7 +1325,7 @@ export const REFERENCE_CONDIMENTS: { label: string; zh: string; group: string }[
   { label: 'chicken', zh: '鸡肉', group: 'A B C D E' },
   { label: 'pork', zh: '猪肉', group: 'P Q R S T' },
   { label: 'shrimp', zh: '虾', group: 'P Q R S T' },
-  { label: 'Beef', zh: '牛肉', group: 'A B C D E' },
+  { label: 'beef', zh: '牛肉', group: 'A B C D E' },
   { label: 'white meat', zh: '白肉鸡', group: 'U V W XYZ' },
   { label: 'vegetable', zh: '杂菜', group: 'U V W XYZ' },
   { label: 'broccoli', zh: '西兰花', group: 'A B C D E' },
@@ -979,7 +1336,7 @@ export const REFERENCE_CONDIMENTS: { label: string; zh: string; group: string }[
   { label: 'carrot', zh: '胡萝卜', group: 'A B C D E' },
   { label: 'celery', zh: '西芹', group: 'A B C D E' },
   { label: 'corn', zh: '玉米笋', group: 'A B C D E' },
-  { label: 'waterchestnut', zh: '马蹄', group: 'U V W XYZ' },
+  { label: 'water chestnut', zh: '马蹄', group: 'U V W XYZ' },
   { label: 'pepper', zh: '青椒', group: 'P Q R S T' },
   { label: 'bok choy', zh: '白菜', group: 'A B C D E' },
   { label: 'snow pea', zh: '雪豆', group: 'P Q R S T' },
@@ -988,5 +1345,24 @@ export const REFERENCE_CONDIMENTS: { label: string; zh: string; group: string }[
   { label: 'cashew nut', zh: '腰果', group: 'A B C D E' },
   { label: 'tofu', zh: '豆腐', group: 'P Q R S T' },
   { label: 'wonton', zh: '云吞', group: 'U V W XYZ' },
-  { label: 'Ginger', zh: '姜', group: 'F G H I J' }
+  { label: 'ginger', zh: '姜', group: 'F G H I J' }
+]
+
+export const RICE_LOMEIN_CONDIMENTS: { label: string; zh: string; group: string }[] = [
+  { label: 'white rice', zh: '白饭', group: 'U V W XYZ' },
+  { label: 'brown rice', zh: '糙米饭', group: 'A B C D E' },
+  { label: 'fried rice', zh: '炒饭', group: 'F G H I J' },
+  { label: 'pork fried rice', zh: '叉烧炒饭', group: 'P Q R S T' },
+  { label: 'chicken fried rice', zh: '鸡炒饭', group: 'A B C D E' },
+  { label: 'shrimp fried rice', zh: '虾炒饭', group: 'P Q R S T' },
+  { label: 'lo mein', zh: '捞面', group: 'K L M N O' },
+  { label: 'spicy', zh: '辣', group: 'P Q R S T' },
+  { label: 'extra spicy', zh: '特辣', group: 'A B C D E' },
+  { label: 'mild', zh: '微辣', group: 'K L M N O' },
+  { label: 'no sauce', zh: '不要汁', group: 'K L M N O' },
+  { label: 'sauce on side', zh: '汁放边上', group: 'P Q R S T' },
+  { label: 'extra sauce', zh: '多汁', group: 'A B C D E' },
+  { label: 'crispy', zh: '脆', group: 'A B C D E' },
+  { label: 'well done', zh: '熟透', group: 'U V W XYZ' },
+  { label: 'steamed', zh: '清蒸', group: 'P Q R S T' }
 ]

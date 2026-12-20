@@ -30,17 +30,17 @@ export const CashBillIcon = ({ wide }: { wide?: boolean }) => (
     aria-hidden="true"
   />
 )
-export const ClockIcon = () => <FcClock className="w-7 h-7" aria-hidden="true" />
-export const ManagerIcon = () => <FcConferenceCall className="w-7 h-7" aria-hidden="true" />
-export const GiftIcon = () => <FaGift className="w-6 h-6 text-amber-300 drop-shadow" aria-hidden="true" />
-export const ExitIcon = () => <FaPowerOff className="w-6 h-6 text-red-400 drop-shadow" aria-hidden="true" />
-export const DrawerIcon = () => <FcSafe className="w-7 h-7" aria-hidden="true" />
-export const ReportsIcon = () => <FcFinePrint className="w-7 h-7" aria-hidden="true" />
-export const ToolsIcon = () => <FcSupport className="w-7 h-7" aria-hidden="true" />
-export const DriverIcon = () => <FcManager className="w-7 h-7" aria-hidden="true" />
-export const MapIcon = () => <FcHeatMap className="w-7 h-7" aria-hidden="true" />
-export const PhoneIcon = () => <FcPhone className="w-7 h-7" aria-hidden="true" />
-export const KeyIcon = () => <FcKey className="w-7 h-7" aria-hidden="true" />
+export const ClockIcon = () => <FcClock className="w-8 h-8 shrink-0" aria-hidden="true" />
+export const ManagerIcon = () => <FcConferenceCall className="w-8 h-8 shrink-0" aria-hidden="true" />
+export const GiftIcon = () => <FaGift className="w-7 h-7 text-amber-300 drop-shadow shrink-0" aria-hidden="true" />
+export const ExitIcon = () => <FaPowerOff className="w-7 h-7 text-red-300 drop-shadow shrink-0" aria-hidden="true" />
+export const DrawerIcon = () => <FcSafe className="w-8 h-8 shrink-0" aria-hidden="true" />
+export const ReportsIcon = () => <FcFinePrint className="w-8 h-8 shrink-0" aria-hidden="true" />
+export const ToolsIcon = () => <FcSupport className="w-8 h-8 shrink-0" aria-hidden="true" />
+export const DriverIcon = () => <FcManager className="w-8 h-8 shrink-0" aria-hidden="true" />
+export const MapIcon = () => <FcHeatMap className="w-8 h-8 shrink-0" aria-hidden="true" />
+export const PhoneIcon = () => <FcPhone className="w-8 h-8 shrink-0" aria-hidden="true" />
+export const KeyIcon = () => <FcKey className="w-8 h-8 shrink-0" aria-hidden="true" />
 export const PrinterIcon = () => <FcPrint className="w-9 h-9" aria-hidden="true" />
 export const SaveFloppyIcon = () => <FcTodoList className="w-6 h-6" aria-hidden="true" />
 export const SettingsIcon = () => <FcServices className="w-6 h-6" aria-hidden="true" />

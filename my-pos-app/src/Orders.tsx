@@ -1,12 +1,25 @@
 import { useEffect, useState } from 'react'
 import { TotalRows } from './Checkout'
-import type { Order } from './contracts'
+import type { BatchPayMethod, Order } from './contracts'
 import { STRINGS, localizedName } from './i18n'
 import type { Lang } from './i18n'
 import type { DocumentKind } from './Payment'
-import { lineAmount, messageFor, money, orderDate, orderHistory } from './register'
+import {
+  formatAddress,
+  lineAmount,
+  localDateRange,
+  messageFor,
+  money,
+  offsetLocalDate,
+  openMap,
+  orderDate,
+  orderHistory,
+  ordersInRange,
+  todayLocalDate
+} from './register'
 
 export type OrderStatusFilter = 'unpaid' | 'paid' | 'void'
+export type SearchMode = 'view' | 'pay' | 'modify'
 type TypeFilter = 'dineIn' | 'walkIn' | 'pickUp' | 'delivery' | 'all'
 
 const ORDERS_PER_PAGE = 20
@@ -41,7 +54,10 @@ export function SearchOrdersScreen({
   busy,
   refresh,
   initialStatus,
+  mode,
+  openOrders,
   onSelectOrder,
+  onBatchPay,
   onClose,
   onNotice
 }: {
@@ -49,14 +65,23 @@ export function SearchOrdersScreen({
   busy: boolean
   refresh: number
   initialStatus: OrderStatusFilter
-  onSelectOrder: (order: Order) => void
+  mode: SearchMode
+  openOrders: Order[]
+  onSelectOrder: (order: Order, statusFilter: OrderStatusFilter) => void
+  onBatchPay: (ids: string[], method: BatchPayMethod) => void
   onClose: () => void
   onNotice: (message: string) => void
 }) {
   const t = STRINGS[lang].search
+  const p3 = STRINGS[lang].phase3
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all')
   const [statusFilter, setStatusFilter] = useState<OrderStatusFilter>(initialStatus)
-  const [orders, setOrders] = useState<Order[]>([])
+  const [historyOrders, setHistoryOrders] = useState<Order[]>([])
+  const [dateOrders, setDateOrders] = useState<Order[] | null>(null)
+  const [showDateBar, setShowDateBar] = useState(false)
+  const [dateFilter, setDateFilter] = useState('')
+  const [batchMode, setBatchMode] = useState(false)
+  const [batchIds, setBatchIds] = useState<string[]>([])
   const [hasMore, setHasMore] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -72,30 +97,47 @@ export function SearchOrdersScreen({
     let active = true
     setLoading(true)
     setError(null)
-    orderHistory(null)
-      .then((batch) => {
-        if (!active) return
-        setOrders(batch)
-        setHasMore(batch.length === 50)
-      })
-      .catch((reason: unknown) => {
-        if (active) setError(messageFor(reason))
-      })
-      .finally(() => {
-        if (active) setLoading(false)
-      })
+    if (dateFilter) {
+      const { start, end } = localDateRange(dateFilter, dateFilter)
+      ordersInRange(start, end)
+        .then((batch) => {
+          if (!active) return
+          setDateOrders(batch)
+          setHasMore(false)
+        })
+        .catch((reason: unknown) => {
+          if (active) setError(messageFor(reason))
+        })
+        .finally(() => {
+          if (active) setLoading(false)
+        })
+    } else {
+      setDateOrders(null)
+      orderHistory(null)
+        .then((batch) => {
+          if (!active) return
+          setHistoryOrders(batch)
+          setHasMore(batch.length === 50)
+        })
+        .catch((reason: unknown) => {
+          if (active) setError(messageFor(reason))
+        })
+        .finally(() => {
+          if (active) setLoading(false)
+        })
+    }
     return () => {
       active = false
     }
-  }, [refresh])
+  }, [refresh, dateFilter])
 
   async function loadOlder() {
-    const last = orders.at(-1)
+    const last = historyOrders.at(-1)
     if (!last || loading || !hasMore) return
     setLoading(true)
     try {
       const batch = await orderHistory(last.number)
-      setOrders((cur) => [...cur, ...batch])
+      setHistoryOrders((cur) => [...cur, ...batch])
       setHasMore(batch.length === 50)
     } catch (reason) {
       setError(messageFor(reason))
@@ -104,7 +146,18 @@ export function SearchOrdersScreen({
     }
   }
 
-  const filtered = orders.filter((order) => {
+  // Unpaid tab always reads directly from live openOrders (unless a date filter is active).
+  const sourceOrders = dateOrders ?? (statusFilter === 'unpaid' ? openOrders : historyOrders)
+  const trimmedSearch = searchId.trim()
+  const batchTotal = openOrders
+    .filter((o) => batchIds.includes(o.id))
+    .reduce((sum, o) => sum + o.ticket.totals.total, 0)
+
+  function toggleBatchId(id: string) {
+    setBatchIds((cur) => (cur.includes(id) ? cur.filter((entry) => entry !== id) : [...cur, id]))
+  }
+
+  const filtered = sourceOrders.filter((order) => {
     const statusOk =
       statusFilter === 'unpaid'
         ? order.status.kind === 'unpaid' || order.status.kind === 'cardPending'
@@ -112,9 +165,11 @@ export function SearchOrdersScreen({
           ? order.status.kind === 'paid'
           : order.status.kind === 'cancelled'
     if (!statusOk) return false
-    if (typeFilter === 'walkIn') return order.ticket.details.kind === 'walkIn'
-    if (typeFilter === 'pickUp') return order.ticket.details.kind === 'phonePickup'
-    if (typeFilter === 'dineIn' || typeFilter === 'delivery') return false
+    if (typeFilter === 'walkIn' && order.ticket.details.kind !== 'walkIn') return false
+    if (typeFilter === 'pickUp' && order.ticket.details.kind !== 'phonePickup') return false
+    if (typeFilter === 'delivery' && order.ticket.details.kind !== 'delivery') return false
+    if (typeFilter === 'dineIn' && order.ticket.details.kind !== 'dineIn') return false
+    if (trimmedSearch && !String(order.number).includes(trimmedSearch)) return false
     return true
   })
 
@@ -123,18 +178,18 @@ export function SearchOrdersScreen({
   const pageOrders = filtered.slice(safePage * ORDERS_PER_PAGE, (safePage + 1) * ORDERS_PER_PAGE)
 
   function handleSearchOk() {
-    const trimmed = searchId.trim()
-    if (!trimmed) return
-    const targetNum = Number(trimmed)
-    const found = orders.find((o) => o.number === targetNum)
-    if (found) onSelectOrder(found)
-    else onNotice(t.orderNotFound(trimmed))
+    if (!trimmedSearch) return
+    const targetNum = Number(trimmedSearch)
+    const found =
+      openOrders.find((o) => o.number === targetNum) ?? historyOrders.find((o) => o.number === targetNum)
+    if (found) onSelectOrder(found, statusFilter)
+    else onNotice(t.orderNotFound(trimmedSearch))
   }
 
   async function handleNextPage() {
     if (safePage < pageCount - 1) {
       setPage(safePage + 1)
-    } else if (hasMore) {
+    } else if (statusFilter !== 'unpaid' && hasMore) {
       await loadOlder()
       setPage((p) => p + 1)
     }
@@ -164,10 +219,6 @@ export function SearchOrdersScreen({
                 key={id}
                 className={typeFilter === id ? 'orange-tab-btn search-tab active' : 'silver-btn search-tab'}
                 onClick={() => {
-                  if (id === 'dineIn' || id === 'delivery') {
-                    onNotice(STRINGS[lang].notAvailable(label))
-                    return
-                  }
                   setTypeFilter(id)
                   setPage(0)
                 }}
@@ -193,6 +244,73 @@ export function SearchOrdersScreen({
           </div>
         </div>
 
+        {mode !== 'view' && statusFilter === 'unpaid' && !batchMode && (
+          <div className="pos-mode-banner">
+            {mode === 'pay' ? t.payModeBanner : t.modifyModeBanner}
+          </div>
+        )}
+
+        {showDateBar && (
+          <div className="flex items-center gap-1.5 bg-slate-200 border border-gray-500 p-1.5">
+            <button type="button" className={!dateFilter ? 'orange-tab-btn h-8 px-2.5 text-xs' : 'silver-btn h-8 px-2.5 text-xs'} onClick={() => { setDateFilter(''); setPage(0) }}>
+              {p3.allDates}
+            </button>
+            <button type="button" className={dateFilter === todayLocalDate() ? 'orange-tab-btn h-8 px-2.5 text-xs' : 'silver-btn h-8 px-2.5 text-xs'} onClick={() => { setDateFilter(todayLocalDate()); setPage(0) }}>
+              {p3.today}
+            </button>
+            <button type="button" className={dateFilter === offsetLocalDate(-1) ? 'orange-tab-btn h-8 px-2.5 text-xs' : 'silver-btn h-8 px-2.5 text-xs'} onClick={() => { setDateFilter(offsetLocalDate(-1)); setPage(0) }}>
+              {p3.yesterday}
+            </button>
+            <input
+              type="date"
+              className="h-8 px-1.5 border border-gray-500 bg-white text-xs"
+              value={dateFilter}
+              onChange={(e) => { setDateFilter(e.target.value); setPage(0) }}
+            />
+          </div>
+        )}
+
+        {batchMode && statusFilter === 'unpaid' && (
+          <div className="flex items-center justify-between gap-2 bg-emerald-900 text-white px-3 py-1.5 text-sm font-bold rounded-sm">
+            <span>
+              {p3.selectedCount(batchIds.length)} · {money(batchTotal)}
+            </span>
+            <div className="flex gap-1.5">
+              <button
+                type="button"
+                className="green-pay-btn h-8 px-3 text-xs"
+                disabled={busy || batchIds.length === 0}
+                onClick={() => {
+                  onBatchPay(batchIds, 'cash')
+                  setBatchIds([])
+                  setBatchMode(false)
+                }}
+              >
+                {p3.payCash}
+              </button>
+              <button
+                type="button"
+                className="teal-btn h-8 px-3 text-xs"
+                disabled={busy || batchIds.length === 0}
+                onClick={() => {
+                  onBatchPay(batchIds, 'card')
+                  setBatchIds([])
+                  setBatchMode(false)
+                }}
+              >
+                {p3.payCard}
+              </button>
+              <button
+                type="button"
+                className="red-pos-btn h-8 px-3 text-xs"
+                onClick={() => { setBatchIds([]); setBatchMode(false) }}
+              >
+                {STRINGS[lang].cancel}
+              </button>
+            </div>
+          </div>
+        )}
+
         {error && <p className="pos-alert" role="alert">{error}</p>}
 
         <div className="orders-grid-5x4">
@@ -200,15 +318,27 @@ export function SearchOrdersScreen({
             const order = pageOrders[idx]
             if (!order) return <div key={`os-${idx}`} className="order-grid-slot" aria-hidden="true" />
             const details = order.ticket.details
+            const itemCount = order.ticket.lines.reduce((sum, line) => sum + line.quantity, 0)
+            const picked = batchMode && batchIds.includes(order.id)
             return (
               <button
                 type="button"
                 key={order.id}
-                className={cardClass(order)}
-                disabled={busy}
-                onClick={() => onSelectOrder(order)}
+                className={picked ? `${cardClass(order)} batch-selected` : cardClass(order)}
+                disabled={busy || (batchMode && order.status.kind !== 'unpaid')}
+                onClick={() => {
+                  if (batchMode && statusFilter === 'unpaid') toggleBatchId(order.id)
+                  else onSelectOrder(order, statusFilter)
+                }}
               >
-                <span className="order-card-num">{order.number}</span>
+                {batchMode && statusFilter === 'unpaid' && (
+                  <span className={picked ? 'order-batch-check checked' : 'order-batch-check'} aria-hidden="true">
+                    {picked ? '✓' : ''}
+                  </span>
+                )}
+                <span className="order-card-num">
+                  {order.number}
+                </span>
                 <span className="order-card-line">
                   {t.totalLabel}:{money(order.ticket.totals.total)}
                 </span>
@@ -216,17 +346,32 @@ export function SearchOrdersScreen({
                   {t.timeLabel}:{shortDateTime(order.createdAt)}
                 </span>
                 <span className="order-card-line">
-                  {t.serverLabel}:{t.serverValue}
+                  {details.kind === 'phonePickup'
+                    ? t.pickUp
+                    : details.kind === 'delivery'
+                      ? t.delivery
+                      : details.kind === 'dineIn'
+                        ? `${t.dineIn} ${details.table} (${details.guests})`
+                        : t.walkIn}{' '}
+                  · {t.itemCountShort(itemCount)}
                 </span>
                 <span className="order-card-line">
-                  {t.nameLabel}:{details.kind === 'phonePickup' ? details.name : ''}
+                  {details.kind === 'phonePickup'
+                    ? `${t.nameLabel}:${details.name || details.phone}`
+                    : details.kind === 'delivery'
+                      ? details.driver || formatAddress(details.address) || details.name || details.phone
+                      : details.kind === 'dineIn'
+                        ? ''
+                        : ''}
                 </span>
               </button>
             )
           })}
         </div>
 
-        {!loading && filtered.length === 0 && <div className="search-empty-overlay">{t.noOrders}</div>}
+        {!(statusFilter !== 'unpaid' && loading) && filtered.length === 0 && (
+          <div className="search-empty-overlay">{t.noOrders}</div>
+        )}
 
         <div className="search-pager-bar">
           <button type="button" className="silver-btn pager-btn" disabled={safePage === 0} onClick={() => setPage(0)}>
@@ -235,8 +380,15 @@ export function SearchOrdersScreen({
           <button type="button" className="silver-btn pager-btn" disabled={safePage === 0} onClick={() => setPage((p) => Math.max(0, p - 1))}>
             {STRINGS[lang].prev}
           </button>
-          <div className="pager-total">{loading ? t.loading : t.totalCount(filtered.length)}</div>
-          <button type="button" className="silver-btn pager-btn" disabled={safePage >= pageCount - 1 && !hasMore} onClick={() => void handleNextPage()}>
+          <div className="pager-total">
+            {statusFilter !== 'unpaid' && loading ? t.loading : t.totalCount(filtered.length)}
+          </div>
+          <button
+            type="button"
+            className="silver-btn pager-btn"
+            disabled={safePage >= pageCount - 1 && (statusFilter === 'unpaid' || !hasMore)}
+            onClick={() => void handleNextPage()}
+          >
             {STRINGS[lang].next}
           </button>
           <button type="button" className="silver-btn pager-btn" disabled={safePage >= pageCount - 1} onClick={() => setPage(pageCount - 1)}>
@@ -270,7 +422,11 @@ export function SearchOrdersScreen({
           <button type="button" className="silver-btn numpad-key" onClick={() => setSearchId((v) => v + '0')}>
             0
           </button>
-          <button type="button" className="silver-btn numpad-fn" onClick={() => onNotice(STRINGS[lang].notAvailable(t.selectTime))}>
+          <button
+            type="button"
+            className={showDateBar || dateFilter ? 'orange-tab-btn numpad-fn' : 'silver-btn numpad-fn'}
+            onClick={() => setShowDateBar((v) => !v)}
+          >
             {t.selectTime}
           </button>
           <button type="button" className="silver-btn numpad-ok" onClick={handleSearchOk}>
@@ -315,7 +471,15 @@ export function SearchOrdersScreen({
         </div>
 
         <div className="search-bottom-btns">
-          <button type="button" className="silver-btn side-act-btn" onClick={() => onNotice(STRINGS[lang].notAvailable(t.batchPayment))}>
+          <button
+            type="button"
+            className={batchMode ? 'orange-tab-btn side-act-btn' : 'silver-btn side-act-btn'}
+            onClick={() => {
+              setStatusFilter('unpaid')
+              setBatchMode((v) => !v)
+              setBatchIds([])
+            }}
+          >
             {t.batchPayment}
           </button>
           <button type="button" className="silver-btn side-act-btn" onClick={() => onNotice(STRINGS[lang].notAvailable(t.onlineOrder))}>
@@ -333,6 +497,10 @@ export function OrderDetailScreen({
   busy,
   demo,
   pay,
+  modify,
+  markUnpaid,
+  openTip,
+  reOrder,
   print,
   cancel,
   close,
@@ -343,16 +511,32 @@ export function OrderDetailScreen({
   busy: boolean
   demo: boolean
   pay: (order: Order) => void
+  modify: (order: Order) => void
+  markUnpaid: (order: Order) => void
+  openTip: (order: Order) => void
+  reOrder: (order: Order) => void
   print: (order: Order, kind: DocumentKind) => void
   cancel: (order: Order) => void
   close: () => void
   onNotice: (message: string) => void
 }) {
   const t = STRINGS[lang].detail
+  const p = STRINGS[lang].phase1
   const { ticket, status } = order
   const pickup = ticket.details.kind === 'phonePickup' ? ticket.details : null
+  const delivery = ticket.details.kind === 'delivery' ? ticket.details : null
+  const dineIn = ticket.details.kind === 'dineIn' ? ticket.details : null
+  const deliveryAddr = delivery ? formatAddress(delivery.address) : ''
   const { date, time } = receiptDate(order.createdAt)
   const canPay = status.kind === 'unpaid' || status.kind === 'cardPending'
+  const canTip = status.kind === 'unpaid' || (status.kind === 'paid' && status.payment.kind === 'card')
+  const typeLabel = pickup
+    ? STRINGS[lang].checkout.pickUp
+    : delivery
+      ? STRINGS[lang].home.delivery
+      : dineIn
+        ? `${STRINGS[lang].home.dineIn} ${dineIn.table}`
+        : STRINGS[lang].checkout.walkIn
 
   return (
     <main className="detail-pos">
@@ -360,16 +544,16 @@ export function OrderDetailScreen({
         <button type="button" className="silver-btn detail-btn" disabled={busy || status.kind !== 'unpaid'} onClick={() => cancel(order)}>
           {t.deleteOrder}
         </button>
-        <button type="button" className="silver-btn detail-btn" disabled={busy} onClick={() => onNotice(STRINGS[lang].notAvailable(t.changeOrder))}>
+        <button type="button" className="silver-btn detail-btn" disabled={busy || status.kind !== 'unpaid'} onClick={() => modify(order)}>
           {t.changeOrder}
         </button>
         <button type="button" className="silver-btn detail-btn" disabled={busy || !canPay} onClick={() => pay(order)}>
           {t.payment}
         </button>
-        <button type="button" className="silver-btn detail-btn" disabled={busy} onClick={() => onNotice(STRINGS[lang].notAvailable(t.unpaid))}>
+        <button type="button" className="silver-btn detail-btn" disabled={busy || status.kind !== 'paid'} onClick={() => markUnpaid(order)}>
           {t.unpaid}
         </button>
-        <button type="button" className="silver-btn detail-btn" disabled={busy} onClick={() => onNotice(STRINGS[lang].notAvailable(t.tip))}>
+        <button type="button" className="silver-btn detail-btn" disabled={busy || !canTip} onClick={() => openTip(order)}>
           {t.tip}
         </button>
       </div>
@@ -382,7 +566,7 @@ export function OrderDetailScreen({
         <hr className="receipt-double" />
         <div className="receipt-meta-row">
           <span>{t.serverLine}</span>
-          <strong>{pickup ? STRINGS[lang].checkout.pickUp : STRINGS[lang].checkout.walkIn}</strong>
+          <strong>{typeLabel}</strong>
         </div>
         <div className="receipt-meta-row">
           <span>{date}</span>
@@ -393,6 +577,21 @@ export function OrderDetailScreen({
           <div className="receipt-customer">
             <div>{pickup.phone}</div>
             {pickup.name && <div>{pickup.name}</div>}
+            {pickup.note && <div>{pickup.note}</div>}
+          </div>
+        )}
+        {delivery && (
+          <div className="receipt-customer">
+            <div>{delivery.phone}</div>
+            {delivery.name && <div>{delivery.name}</div>}
+            {deliveryAddr && <div>{deliveryAddr}</div>}
+            {delivery.driver && <div>Driver: {delivery.driver}</div>}
+            {delivery.note && <div>{delivery.note}</div>}
+          </div>
+        )}
+        {dineIn && (
+          <div className="receipt-customer">
+            <div>{STRINGS[lang].phase2.tableLabel(dineIn.table)} · {STRINGS[lang].phase2.guestsLabel(dineIn.guests)}</div>
           </div>
         )}
         <ul className="receipt-lines">
@@ -417,10 +616,28 @@ export function OrderDetailScreen({
             <span>{t.subTotal}</span>
             <span>{(ticket.totals.subtotal / 100).toFixed(2)}</span>
           </div>
+          {(ticket.totals.discount ?? 0) > 0 && (
+            <div>
+              <span>{p.discountLabel}:</span>
+              <span>−{((ticket.totals.discount ?? 0) / 100).toFixed(2)}</span>
+            </div>
+          )}
           <div>
             <span>{t.tax}</span>
             <span>{(ticket.totals.tax / 100).toFixed(2)}</span>
           </div>
+          {(ticket.totals.deliveryFee ?? 0) > 0 && (
+            <div>
+              <span>{STRINGS[lang].phase2.deliveryFeeLabel}:</span>
+              <span>{((ticket.totals.deliveryFee ?? 0) / 100).toFixed(2)}</span>
+            </div>
+          )}
+          {(ticket.totals.tip ?? 0) > 0 && (
+            <div>
+              <span>{p.tipLabel}:</span>
+              <span>{((ticket.totals.tip ?? 0) / 100).toFixed(2)}</span>
+            </div>
+          )}
           <div className="receipt-grand">
             <span>{t.total}</span>
             <span>{(ticket.totals.total / 100).toFixed(2)}</span>
@@ -447,7 +664,18 @@ export function OrderDetailScreen({
       </article>
 
       <div className="detail-col">
-        <button type="button" className="silver-btn detail-btn" disabled={busy} onClick={() => onNotice(STRINGS[lang].notAvailable(t.map))}>
+        <button
+          type="button"
+          className="silver-btn detail-btn"
+          disabled={busy || !deliveryAddr}
+          onClick={() => {
+            if (!deliveryAddr) {
+              onNotice(STRINGS[lang].phase2.noAddressForMap)
+              return
+            }
+            void openMap(deliveryAddr).catch((reason: unknown) => onNotice(messageFor(reason)))
+          }}
+        >
           {t.map}
         </button>
         <button
@@ -463,7 +691,7 @@ export function OrderDetailScreen({
             {t.printKitchen}
           </button>
         )}
-        <button type="button" className="silver-btn detail-btn" disabled={busy} onClick={() => onNotice(STRINGS[lang].notAvailable(t.reOrder))}>
+        <button type="button" className="silver-btn detail-btn" disabled={busy} onClick={() => reOrder(order)}>
           {t.reOrder}
         </button>
         <button type="button" className="red-pos-btn detail-btn" disabled={busy} onClick={close}>
@@ -474,12 +702,42 @@ export function OrderDetailScreen({
   )
 }
 
-export function PrintDocument({ order, kind, demo, lang }: { order: Order; kind: DocumentKind; demo: boolean; lang: Lang }) {
+export function PrintDocument({
+  order,
+  kind,
+  demo,
+  lang,
+  deltaOnly
+}: {
+  order: Order
+  kind: DocumentKind
+  demo: boolean
+  lang: Lang
+  deltaOnly?: boolean
+}) {
   const { ticket, status } = order
   const pickup = ticket.details.kind === 'phonePickup' ? ticket.details : null
+  const delivery = ticket.details.kind === 'delivery' ? ticket.details : null
+  const dineIn = ticket.details.kind === 'dineIn' ? ticket.details : null
   const kitchen = kind === 'kitchen'
   const t = STRINGS[lang].detail
+  const p = STRINGS[lang].phase1
   if (!kitchen && status.kind !== 'paid') return null
+
+  const typeLabel = pickup
+    ? STRINGS[lang].checkout.pickUp
+    : delivery
+      ? STRINGS[lang].home.delivery
+      : dineIn
+        ? `${STRINGS[lang].home.dineIn} ${dineIn.table} (${dineIn.guests})`
+        : STRINGS[lang].checkout.walkIn
+
+  const printableLines =
+    kitchen && deltaOnly
+      ? ticket.lines
+          .map((line) => ({ line, qty: line.quantity - (line.sentQuantity ?? 0) }))
+          .filter((entry) => entry.qty > 0)
+      : ticket.lines.map((line) => ({ line, qty: line.quantity }))
 
   return (
     <article className="print-document" aria-hidden="true">
@@ -488,23 +746,29 @@ export function PrintDocument({ order, kind, demo, lang }: { order: Order; kind:
           <strong>{t.demoStamp}</strong>
         </p>
       )}
-      <h1>{kitchen ? t.kitchenTitle : t.storeName}</h1>
+      <h1>{kitchen ? (deltaOnly ? p.newItemsTitle : t.kitchenTitle) : t.storeName}</h1>
       <h2>
-        #{order.number} · {pickup ? STRINGS[lang].checkout.pickUp : STRINGS[lang].checkout.walkIn}
+        #{order.number} · {typeLabel}
       </h2>
       <p>{orderDate(kitchen || status.kind !== 'paid' ? order.createdAt : status.at)}</p>
-      {kitchen && pickup && (
+      {pickup && (
         <p>
-          {pickup.name}
+          {pickup.name} {pickup.phone}
           {pickup.promisedAt && ` · ${t.dueLabel} ${orderDate(pickup.promisedAt)}`}
         </p>
       )}
+      {delivery && (
+        <p>
+          {delivery.name} {delivery.phone} · {formatAddress(delivery.address)}
+          {delivery.driver && ` · ${delivery.driver}`}
+        </p>
+      )}
       <ul className="order-lines">
-        {ticket.lines.map((line) => (
+        {printableLines.map(({ line, qty }) => (
           <li key={line.id}>
             <div>
               <strong>
-                {line.quantity} × {localizedName(line, lang)}
+                {qty} × {localizedName(line, lang)}
               </strong>
               {!kitchen && <span>{money(lineAmount(line))}</span>}
             </div>

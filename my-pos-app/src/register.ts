@@ -1,14 +1,61 @@
 import { invoke } from '@tauri-apps/api/core'
 import { save } from '@tauri-apps/plugin-dialog'
-import type { Action, Cents, Line, Mutation, Order, Register } from './contracts'
+import type { Action, Cents, CustomerAddress, CustomerRecord, Line, Mutation, Order, Register, SalesReport } from './contracts'
 
-export const registerView = (): Promise<Register> => invoke('register_view')
-export const registerIsDemo = (): Promise<boolean> => invoke('register_is_demo')
-export const registerPath = (): Promise<string> => invoke('register_path')
-export const appVersion = (): Promise<string> => invoke('app_version')
-export const backupBeforeUpdate = (): Promise<string> => invoke('backup_before_update')
-export const applyAction = (action: Action): Promise<Mutation> => invoke('register_apply', { action })
-export const orderHistory = (before: number | null): Promise<Order[]> => invoke('order_history', { before })
+const useDevMock = import.meta.env.DEV && typeof window !== 'undefined' && !('__TAURI_INTERNALS__' in window)
+
+async function callIpc<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  if (useDevMock) {
+    const { devInvoke } = await import('./devMock')
+    return devInvoke<T>(cmd, args)
+  }
+  return invoke<T>(cmd, args)
+}
+
+export const registerView = (): Promise<Register> => callIpc('register_view')
+export const registerIsDemo = (): Promise<boolean> => callIpc('register_is_demo')
+export const registerPath = (): Promise<string> => callIpc('register_path')
+export const appVersion = (): Promise<string> => callIpc('app_version')
+export const backupBeforeUpdate = (): Promise<string> => callIpc('backup_before_update')
+export const applyAction = (action: Action): Promise<Mutation> => callIpc('register_apply', { action })
+export const orderHistory = (before: number | null): Promise<Order[]> => callIpc('order_history', { before })
+export const lookupCustomers = (query: string): Promise<CustomerRecord[]> => callIpc('lookup_customers', { query })
+export const ordersInRange = (start: string, end: string): Promise<Order[]> => callIpc('orders_in_range', { start, end })
+export const salesReport = (start: string, end: string): Promise<SalesReport> => callIpc('sales_report', { start, end })
+export const openMap = (address: string): Promise<void> => callIpc('open_map', { address })
+export const openCashDrawer = (): Promise<void> => callIpc('open_cash_drawer')
+export const printEscposOrder = (id: string, kind: 'receipt' | 'kitchen', deltaOnly: boolean, openDrawer: boolean): Promise<boolean> =>
+  callIpc('print_escpos_order', { id, kind, deltaOnly, openDrawer })
+export const printEscposReport = (start: string, end: string, label: string): Promise<boolean> =>
+  callIpc('print_escpos_report', { start, end, label })
+export const testPrinter = (target: string): Promise<void> => callIpc('test_printer', { target })
+export const listPrinters = (): Promise<string[]> => callIpc('list_printers')
+
+export function offsetLocalDate(days: number): string {
+  const d = new Date()
+  d.setDate(d.getDate() + days)
+  const y = d.getFullYear()
+  const m = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+  return `${y}-${m}-${day}`
+}
+
+export const todayLocalDate = (): string => offsetLocalDate(0)
+
+export function localDateRange(fromDate: string, toDate: string): { start: string; end: string } {
+  const [fy, fm, fd] = fromDate.split('-').map(Number)
+  const [ty, tm, td] = toDate.split('-').map(Number)
+  const start = new Date(fy, fm - 1, fd, 0, 0, 0, 0)
+  const end = new Date(ty, tm - 1, td + 1, 0, 0, 0, 0)
+  return { start: start.toISOString(), end: end.toISOString() }
+}
+
+export function formatAddress(address: CustomerAddress): string {
+  const street = [address.number.trim(), address.street.trim()].filter(Boolean).join(' ')
+  const withApt = address.apt.trim() ? `${street} #${address.apt.trim()}` : street
+  const cityZip = [address.city.trim(), address.zip.trim()].filter(Boolean).join(' ')
+  return [withApt, cityZip].filter(Boolean).join(', ')
+}
 
 export async function backUp(): Promise<boolean> {
   const path = await save({

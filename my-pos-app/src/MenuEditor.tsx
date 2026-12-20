@@ -1,16 +1,18 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
-import type { Catalog, Category, MenuItem, ModifierGroup, ModifierOption } from './contracts'
+import type { Catalog, Category, MenuItem, ModifierGroup, ModifierOption, PrinterSettings } from './contracts'
 import { STRINGS, localizedName } from './i18n'
 import type { Lang } from './i18n'
-import { messageFor, money, nextId, parseMoney, parseTaxPercent } from './register'
+import { listPrinters, messageFor, money, nextId, openCashDrawer, parseMoney, parseTaxPercent, testPrinter } from './register'
 import { UpdaterNotConfiguredError, checkForUpdate } from './updater'
 import type { AvailableUpdate } from './updater'
 
 type DraftOption = Omit<ModifierOption, 'price'> & { price: string }
 type DraftGroup = Omit<ModifierGroup, 'options'> & { options: DraftOption[] }
 type DraftItem = Omit<MenuItem, 'price' | 'groups'> & { price: string; groups: DraftGroup[] }
-type MenuDraft = { tax: string; categories: Category[]; items: DraftItem[] }
+type MenuDraft = { tax: string; categories: Category[]; items: DraftItem[]; printers: PrinterSettings }
+
+const emptyPrinters = (): PrinterSettings => ({ receiptPrinter: '', kitchenPrinter: '', autoOpenDrawerOnCash: false })
 
 interface Props {
   catalog: Catalog
@@ -22,6 +24,7 @@ interface Props {
   save: (catalog: Catalog) => void
   backup: () => void
   close: () => void
+  onNotice: (message: string) => void
 }
 
 const formatAmount = (amount: number): string => (amount / 100).toFixed(2)
@@ -33,6 +36,7 @@ const optionalZh = (value?: string): string | undefined => {
 function toDraft(catalog: Catalog): MenuDraft {
   return {
     tax: catalog.taxMilliPercent === null ? '' : String(catalog.taxMilliPercent / 1_000),
+    printers: { ...emptyPrinters(), ...(catalog.printers ?? {}) },
     categories: catalog.categories.map((cat) => ({ ...cat, nameZh: cat.nameZh ?? '' })),
     items: catalog.items.map((item) => ({
       ...item,
@@ -64,6 +68,11 @@ function toCatalog(draft: MenuDraft): Catalog {
   }
   return {
     taxMilliPercent,
+    printers: {
+      receiptPrinter: draft.printers.receiptPrinter.trim(),
+      kitchenPrinter: draft.printers.kitchenPrinter.trim(),
+      autoOpenDrawerOnCash: draft.printers.autoOpenDrawerOnCash
+    },
     categories: draft.categories.map(({ id, name, nameZh }) => ({
       id,
       name: name.trim(),
@@ -93,13 +102,18 @@ function toCatalog(draft: MenuDraft): Catalog {
   }
 }
 
-export default function MenuEditor({ catalog, lang, busy, save, backup, close, path, version, hasPendingCard }: Props) {
+export default function MenuEditor({ catalog, lang, busy, save, backup, close, path, version, hasPendingCard, onNotice }: Props) {
   const t = STRINGS[lang].menu
   const u = STRINGS[lang].updates
+  const p4 = STRINGS[lang].phase4
   const [draft, setDraft] = useState(() => toDraft(catalog))
   const [itemId, setItemId] = useState<string | null>(null)
   const [categoryId, setCategoryId] = useState('')
   const [error, setError] = useState<string | null>(null)
+  const [detectedPrinters, setDetectedPrinters] = useState<string[] | null>(null)
+  const [printerBusy, setPrinterBusy] = useState(false)
+  const [printerMessage, setPrinterMessage] = useState<string | null>(null)
+  const [printerError, setPrinterError] = useState<string | null>(null)
   const [updateState, setUpdateState] = useState<
     | { kind: 'idle' }
     | { kind: 'checking' }
@@ -333,6 +347,144 @@ export default function MenuEditor({ catalog, lang, busy, save, backup, close, p
       </form>
 
       <div className="menu-footer-grid">
+        <section className="menu-printer-bar" aria-label={p4.printersTitle}>
+          <div className="menu-printer-top">
+            <div>
+              <strong>{p4.printersTitle}</strong>
+              <span className="menu-hint"> · {p4.savePrintersHint}</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                className="silver-btn menu-sm-btn"
+                disabled={busy || printerBusy}
+                onClick={async () => {
+                  setPrinterBusy(true)
+                  setPrinterError(null)
+                  setPrinterMessage(null)
+                  try {
+                    setDetectedPrinters(await listPrinters())
+                  } catch (reason) {
+                    setPrinterError(messageFor(reason))
+                  } finally {
+                    setPrinterBusy(false)
+                  }
+                }}
+              >
+                {p4.detectPrinters}
+              </button>
+              <button
+                type="button"
+                className="teal-btn menu-sm-btn"
+                disabled={busy || printerBusy}
+                onClick={async () => {
+                  const target = draft.printers.receiptPrinter.trim() || draft.printers.kitchenPrinter.trim()
+                  if (!target) {
+                    setPrinterError(p4.enterPrinterFirst)
+                    return
+                  }
+                  setPrinterBusy(true)
+                  setPrinterError(null)
+                  setPrinterMessage(null)
+                  try {
+                    await testPrinter(target)
+                    const msg = p4.testPrintSentNotice(target)
+                    setPrinterMessage(msg)
+                    onNotice(msg)
+                  } catch (reason) {
+                    setPrinterError(messageFor(reason))
+                  } finally {
+                    setPrinterBusy(false)
+                  }
+                }}
+              >
+                {p4.testPrint}
+              </button>
+              <button
+                type="button"
+                className="orange-tab-btn active menu-sm-btn"
+                disabled={busy || printerBusy}
+                onClick={async () => {
+                  setPrinterBusy(true)
+                  setPrinterError(null)
+                  setPrinterMessage(null)
+                  try {
+                    await openCashDrawer()
+                    setPrinterMessage(p4.drawerOpenedNotice)
+                    onNotice(p4.drawerOpenedNotice)
+                  } catch (reason) {
+                    setPrinterError(messageFor(reason))
+                  } finally {
+                    setPrinterBusy(false)
+                  }
+                }}
+              >
+                {p4.openDrawer}
+              </button>
+            </div>
+          </div>
+
+          <div className="menu-printer-grid">
+            <label className="flex flex-col gap-0.5 text-xs font-bold">
+              <span>{p4.receiptPrinter}</span>
+              <input
+                id="printer-receipt"
+                type="text"
+                maxLength={120}
+                className="menu-printer-input"
+                placeholder={p4.printerPlaceholder}
+                value={draft.printers.receiptPrinter}
+                onChange={(e) => setDraft({ ...draft, printers: { ...draft.printers, receiptPrinter: e.target.value } })}
+              />
+            </label>
+            <label className="flex flex-col gap-0.5 text-xs font-bold">
+              <span>{p4.kitchenPrinter}</span>
+              <input
+                id="printer-kitchen"
+                type="text"
+                maxLength={120}
+                className="menu-printer-input"
+                placeholder={p4.printerPlaceholder}
+                value={draft.printers.kitchenPrinter}
+                onChange={(e) => setDraft({ ...draft, printers: { ...draft.printers, kitchenPrinter: e.target.value } })}
+              />
+            </label>
+            <label className="flex items-center gap-1.5 h-8 text-xs font-bold whitespace-nowrap">
+              <input
+                id="printer-auto-drawer"
+                type="checkbox"
+                checked={draft.printers.autoOpenDrawerOnCash}
+                onChange={(e) =>
+                  setDraft({ ...draft, printers: { ...draft.printers, autoOpenDrawerOnCash: e.target.checked } })
+                }
+              />
+              <span>{p4.autoOpenDrawer}</span>
+            </label>
+          </div>
+
+          {detectedPrinters !== null && (
+            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+              <span className="font-bold">{p4.detectedPrinters}</span>
+              {detectedPrinters.length === 0 ? (
+                <span className="menu-hint">{p4.noPrintersDetected}</span>
+              ) : (
+                detectedPrinters.map((name) => (
+                  <button
+                    key={name}
+                    type="button"
+                    className="silver-btn px-2 py-0.5 text-xs"
+                    onClick={() => setDraft({ ...draft, printers: { ...draft.printers, receiptPrinter: name } })}
+                  >
+                    {name}
+                  </button>
+                ))
+              )}
+            </div>
+          )}
+          {printerMessage && <div className="text-xs font-bold text-emerald-800">{printerMessage}</div>}
+          {printerError && <div className="menu-update-err" role="alert">{printerError}</div>}
+        </section>
+
         <section className="menu-backup-bar" aria-label={t.backupTitle}>
           <div>
             <strong>{t.backupTitle}</strong>

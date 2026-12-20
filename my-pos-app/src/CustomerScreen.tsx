@@ -1,25 +1,35 @@
 import { useEffect, useState } from 'react'
-import type { Draft, Order } from './contracts'
+import type { Cents, CustomerAddress, CustomerRecord, Order, OrderDetails } from './contracts'
 import { STRINGS } from './i18n'
 import type { Lang } from './i18n'
-import { money, orderHistory, toLocalInput } from './register'
+import { formatAddress, lookupCustomers, messageFor, money, openMap, orderHistory, parseMoney, toLocalInput } from './register'
 import TouchKeyboard from './TouchKeyboard'
 
-type TextField = 'phone' | 'number' | 'city' | 'street' | 'zip' | 'apt' | 'name' | 'note'
+type TextField = 'phone' | 'number' | 'city' | 'street' | 'zip' | 'apt' | 'name' | 'note' | 'fee'
+
+export interface CustomerSubmission {
+  kind: 'phonePickup' | 'delivery'
+  name: string
+  phone: string
+  address: CustomerAddress
+  note: string
+  deliveryFee: Cents
+  promisedAt: string | null
+}
 
 interface CustomerScreenProps {
-  draft: Draft
+  details: OrderDetails
   lang: Lang
   busy: boolean
-  onSaveDetails: (details: { name: string; phone: string; promisedAt: string | null }) => void
-  onOrder: (details: { name: string; phone: string; promisedAt: string | null }) => void
+  onSaveDetails: (submission: CustomerSubmission) => void
+  onOrder: (submission: CustomerSubmission) => void
   onViewOrder: (order: Order) => void
   onClose: () => void
   onNotice: (message: string) => void
 }
 
 export default function CustomerScreen({
-  draft,
+  details,
   lang,
   busy,
   onSaveDetails,
@@ -29,21 +39,33 @@ export default function CustomerScreen({
   onNotice
 }: CustomerScreenProps) {
   const t = STRINGS[lang].customer
-  const initialPickup = draft.details.kind === 'phonePickup' ? draft.details : null
+  const p2 = STRINGS[lang].phase2
+  const isInitDelivery = details.kind === 'delivery'
+  const initPhone = details.kind === 'phonePickup' || details.kind === 'delivery' ? details.phone : ''
+  const initName = details.kind === 'phonePickup' || details.kind === 'delivery' ? details.name : ''
+  const initNote = details.kind === 'phonePickup' || details.kind === 'delivery' ? (details.note ?? '') : ''
+  const initPromised = details.kind === 'phonePickup' || details.kind === 'delivery' ? details.promisedAt : null
+  const initAddr = details.kind === 'delivery' ? details.address : { number: '', street: '', apt: '', city: '', zip: '' }
+  const initFee = details.kind === 'delivery' ? (details.deliveryFee / 100).toFixed(2) : '0.00'
 
+  const [mode, setMode] = useState<'phonePickup' | 'delivery'>(isInitDelivery ? 'delivery' : 'phonePickup')
   const [values, setValues] = useState<Record<TextField, string>>({
-    phone: initialPickup?.phone ?? '',
-    number: '',
-    city: '',
-    street: '',
-    zip: '',
-    apt: '',
-    name: initialPickup?.name ?? '',
-    note: ''
+    phone: initPhone,
+    number: initAddr.number,
+    city: initAddr.city,
+    street: initAddr.street,
+    zip: initAddr.zip,
+    apt: initAddr.apt,
+    name: initName,
+    note: initNote,
+    fee: initFee
   })
-  const [promisedAt, setPromisedAt] = useState<string | null>(initialPickup?.promisedAt ?? null)
+  const [promisedAt, setPromisedAt] = useState<string | null>(initPromised)
   const [activeField, setActiveField] = useState<TextField>('phone')
   const [history, setHistory] = useState<Order[]>([])
+  const [customers, setCustomers] = useState<CustomerRecord[]>([])
+  const [savedAddresses, setSavedAddresses] = useState<CustomerAddress[]>([])
+  const [addressIdx, setAddressIdx] = useState(0)
 
   useEffect(() => {
     let active = true
@@ -51,46 +73,128 @@ export default function CustomerScreen({
       .then((orders) => {
         if (active) setHistory(orders)
       })
-      .catch(() => {
-        // Keep keyboard usable even if history query fails.
-      })
+      .catch(() => {})
     return () => {
       active = false
     }
   }, [])
 
+  useEffect(() => {
+    let active = true
+    lookupCustomers(values.phone)
+      .then((list) => {
+        if (active) setCustomers(list)
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [values.phone])
+
   const phoneDigits = values.phone.replace(/\D/g, '')
-  const pickupOrders = history.filter((order) => order.ticket.details.kind === 'phonePickup')
+  const phoneOrders = history.filter((order) => order.ticket.details.kind === 'phonePickup' || order.ticket.details.kind === 'delivery')
   const matchingOrders =
     phoneDigits.length >= 3
-      ? pickupOrders
-          .filter((order) => order.ticket.details.kind === 'phonePickup' && order.ticket.details.phone.replace(/\D/g, '').includes(phoneDigits))
+      ? phoneOrders
+          .filter((order) => {
+            const d = order.ticket.details
+            return (d.kind === 'phonePickup' || d.kind === 'delivery') && d.phone.replace(/\D/g, '').includes(phoneDigits)
+          })
           .slice(0, 3)
-      : pickupOrders.slice(0, 2)
+      : phoneOrders.slice(0, 2)
 
-  const recentCustomers: { name: string; phone: string }[] = []
-  const seen = new Set<string>()
-  for (const order of pickupOrders) {
-    if (order.ticket.details.kind !== 'phonePickup') continue
-    const key = order.ticket.details.phone.replace(/\D/g, '')
-    if (!key || seen.has(key)) continue
-    seen.add(key)
-    recentCustomers.push({ name: order.ticket.details.name, phone: order.ticket.details.phone })
-    if (recentCustomers.length >= 15) break
+  function sanitizeFee(prev: string, next: string): string {
+    if (next === '') return ''
+    if (prev === '0.00' && next.startsWith('0.00') && next.length > 4) {
+      next = next.slice(4)
+    } else if (prev === '0.00' && next.endsWith('0.00') && next.length > 4) {
+      next = next.slice(0, -4)
+    }
+    let cleaned = next.replace(/[^\d.]/g, '')
+    const dot = cleaned.indexOf('.')
+    if (dot !== -1) {
+      cleaned = cleaned.slice(0, dot + 1) + cleaned.slice(dot + 1).replace(/\./g, '').slice(0, 2)
+    }
+    return cleaned.slice(0, 8)
   }
 
   function updateField(field: TextField, next: string) {
-    const maxLen = field === 'phone' ? 40 : 80
+    if (field === 'fee') {
+      setValues((current) => ({ ...current, fee: sanitizeFee(current.fee, next) }))
+      return
+    }
+    const maxLen = field === 'phone' ? 40 : field === 'note' ? 200 : 80
     setValues((current) => ({ ...current, [field]: next.slice(0, maxLen) }))
   }
 
-  function commitSave() {
-    onSaveDetails({ name: values.name, phone: values.phone, promisedAt })
-    onNotice(t.savedNotice)
+  function applyCustomer(cust: CustomerRecord) {
+    const firstAddr = cust.addresses[0]
+    setSavedAddresses(cust.addresses)
+    setAddressIdx(0)
+    setValues((cur) => ({
+      ...cur,
+      phone: cust.phone,
+      name: cust.name || cur.name,
+      note: cust.note || cur.note,
+      number: firstAddr?.number ?? cur.number,
+      street: firstAddr?.street ?? cur.street,
+      apt: firstAddr?.apt ?? cur.apt,
+      city: firstAddr?.city ?? cur.city,
+      zip: firstAddr?.zip ?? cur.zip
+    }))
   }
 
-  function commitOrder() {
-    onOrder({ name: values.name, phone: values.phone, promisedAt })
+  function cycleAddress() {
+    if (savedAddresses.length < 2) {
+      onNotice(p2.noOtherAddress)
+      return
+    }
+    const nextIdx = (addressIdx + 1) % savedAddresses.length
+    const addr = savedAddresses[nextIdx]
+    setAddressIdx(nextIdx)
+    setValues((cur) => ({
+      ...cur,
+      number: addr.number,
+      street: addr.street,
+      apt: addr.apt,
+      city: addr.city,
+      zip: addr.zip
+    }))
+    onNotice(p2.addressSwitched(nextIdx + 1, savedAddresses.length))
+  }
+
+  function buildSubmission(): CustomerSubmission {
+    const feeCents = parseMoney(values.fee || '0') ?? 0
+    return {
+      kind: mode,
+      name: values.name,
+      phone: values.phone,
+      address: {
+        number: values.number,
+        street: values.street,
+        apt: values.apt,
+        city: values.city,
+        zip: values.zip
+      },
+      note: values.note,
+      deliveryFee: mode === 'delivery' ? feeCents : 0,
+      promisedAt
+    }
+  }
+
+  function handleMap() {
+    const addr = formatAddress({
+      number: values.number,
+      street: values.street,
+      apt: values.apt,
+      city: values.city,
+      zip: values.zip
+    })
+    if (!addr) {
+      onNotice(p2.noAddressForMap)
+      return
+    }
+    void openMap(addr).catch((reason: unknown) => onNotice(messageFor(reason)))
   }
 
   const inputClass = (field: TextField) =>
@@ -118,11 +222,21 @@ export default function CustomerScreen({
           <div className="grid grid-cols-[92px_1fr] items-center gap-1.5">
             <span className="text-sm font-bold">{t.orderType}</span>
             <div className="grid grid-cols-3 gap-1">
-              <button type="button" className="silver-btn h-9 text-sm" onClick={() => onNotice(STRINGS[lang].notAvailable(t.delivery))}>
+              <button
+                type="button"
+                className={mode === 'delivery' ? 'orange-tab-btn h-9 text-sm' : 'silver-btn h-9 text-sm'}
+                onClick={() => setMode('delivery')}
+              >
                 {t.delivery}
               </button>
-              <button type="button" className="orange-tab-btn h-9 text-sm">{t.pickUp}</button>
-              <button type="button" className="silver-btn h-9 text-sm" onClick={() => onNotice(STRINGS[lang].notAvailable(t.otherAddress))}>
+              <button
+                type="button"
+                className={mode === 'phonePickup' ? 'orange-tab-btn h-9 text-sm' : 'silver-btn h-9 text-sm'}
+                onClick={() => setMode('phonePickup')}
+              >
+                {t.pickUp}
+              </button>
+              <button type="button" className="silver-btn h-9 text-sm" onClick={cycleAddress}>
                 {t.otherAddress}
               </button>
             </div>
@@ -132,8 +246,8 @@ export default function CustomerScreen({
             <label htmlFor="cust-num" className="text-sm font-bold">{t.number}</label>
             <div className="grid grid-cols-[1fr_auto_1fr] gap-1.5 items-center">
               <input id="cust-num" className={inputClass('number')} value={values.number} onFocus={() => setActiveField('number')} onChange={(e) => updateField('number', e.target.value)} />
-              <span className="text-xs font-bold">{t.city}</span>
-              <input aria-label={t.city} className={inputClass('city')} value={values.city} onFocus={() => setActiveField('city')} onChange={(e) => updateField('city', e.target.value)} />
+              <label htmlFor="cust-city" className="text-xs font-bold">{t.city}</label>
+              <input id="cust-city" aria-label={t.city} className={inputClass('city')} value={values.city} onFocus={() => setActiveField('city')} onChange={(e) => updateField('city', e.target.value)} />
             </div>
           </div>
 
@@ -146,14 +260,30 @@ export default function CustomerScreen({
             <label htmlFor="cust-zip" className="text-sm font-bold">{t.zipCode}</label>
             <div className="grid grid-cols-[1fr_auto_1fr] gap-1.5 items-center">
               <input id="cust-zip" className={inputClass('zip')} value={values.zip} onFocus={() => setActiveField('zip')} onChange={(e) => updateField('zip', e.target.value)} />
-              <span className="text-xs font-bold">{t.apt}</span>
-              <input aria-label={t.apt} className={inputClass('apt')} value={values.apt} onFocus={() => setActiveField('apt')} onChange={(e) => updateField('apt', e.target.value)} />
+              <label htmlFor="cust-apt" className="text-xs font-bold">{t.apt}</label>
+              <input id="cust-apt" aria-label={t.apt} className={inputClass('apt')} value={values.apt} onFocus={() => setActiveField('apt')} onChange={(e) => updateField('apt', e.target.value)} />
             </div>
           </div>
 
           <div className="grid grid-cols-[92px_1fr] items-center gap-1.5">
             <label htmlFor="cust-name" className="text-sm font-bold">{t.name}</label>
-            <input id="cust-name" className={inputClass('name')} value={values.name} maxLength={80} onFocus={() => setActiveField('name')} onChange={(e) => updateField('name', e.target.value)} disabled={busy} />
+            <div className="grid grid-cols-[1fr_auto_84px] gap-1.5 items-center">
+              <input id="cust-name" className={inputClass('name')} value={values.name} maxLength={80} onFocus={() => setActiveField('name')} onChange={(e) => updateField('name', e.target.value)} disabled={busy} />
+              <label htmlFor="cust-fee" className="text-xs font-bold whitespace-nowrap">{t.deliveryFee}</label>
+              <input
+                id="cust-fee"
+                aria-label={t.deliveryFee}
+                inputMode="decimal"
+                className={inputClass('fee')}
+                value={values.fee}
+                onFocus={(e) => {
+                  setActiveField('fee')
+                  e.currentTarget.select()
+                }}
+                onChange={(e) => updateField('fee', e.target.value)}
+                disabled={busy || mode !== 'delivery'}
+              />
+            </div>
           </div>
 
           <div className="grid grid-cols-[92px_1fr] items-center gap-1.5">
@@ -175,7 +305,7 @@ export default function CustomerScreen({
             <label htmlFor="cust-note" className="text-sm font-bold">{t.note}</label>
             <div className="grid grid-cols-[1fr_82px] gap-1">
               <input id="cust-note" className={inputClass('note')} value={values.note} onFocus={() => setActiveField('note')} onChange={(e) => updateField('note', e.target.value)} />
-              <button type="button" className="silver-btn h-8 text-sm" onClick={() => onNotice(STRINGS[lang].notAvailable(t.map))}>
+              <button type="button" className="silver-btn h-8 text-sm" onClick={handleMap}>
                 {t.map}
               </button>
             </div>
@@ -184,16 +314,21 @@ export default function CustomerScreen({
 
         <section className="grid grid-cols-3 grid-rows-5 gap-1 overflow-hidden" aria-label={t.recentCustomers}>
           {Array.from({ length: 15 }).map((_, idx) => {
-            const cust = recentCustomers[idx]
+            const cust = customers[idx]
             return cust ? (
               <button
                 type="button"
-                key={cust.phone}
+                key={cust.phoneDigits}
                 className="silver-btn flex flex-col items-center justify-center text-xs p-0.5 overflow-hidden"
-                onClick={() => setValues((cur) => ({ ...cur, name: cust.name, phone: cust.phone }))}
+                onClick={() => applyCustomer(cust)}
               >
                 <strong className="truncate max-w-full">{cust.name || cust.phone}</strong>
-                <small className="text-[11px] text-gray-700">{cust.phone}</small>
+                <small className="text-[11px] text-gray-700 truncate max-w-full">{cust.phone}</small>
+                {cust.addresses[0]?.street && (
+                  <small className="text-[10px] text-gray-600 truncate max-w-full">
+                    {cust.addresses[0].number} {cust.addresses[0].street}
+                  </small>
+                )}
               </button>
             ) : (
               <div key={`cp-${idx}`} className="bg-slate-200 border border-gray-400" aria-hidden="true" />
@@ -222,7 +357,7 @@ export default function CustomerScreen({
             {[0, 1, 2].map((slot) => (
               <div className="grid grid-cols-[1fr_64px] gap-1" key={slot}>
                 <span className="bg-slate-100 border border-gray-400 h-7" />
-                <button type="button" className="silver-btn h-7 text-xs" onClick={() => onNotice(STRINGS[lang].notAvailable(t.creditCard))}>
+                <button type="button" className="silver-btn h-7 text-xs" disabled>
                   {t.edit}
                 </button>
               </div>
@@ -230,8 +365,8 @@ export default function CustomerScreen({
           </div>
 
           <div className="grid grid-cols-3 gap-1 h-11">
-            <button type="button" className="silver-btn text-sm" disabled={busy} onClick={commitSave}>{t.save}</button>
-            <button type="button" className="silver-btn text-sm" disabled={busy} onClick={commitOrder}>{t.order}</button>
+            <button type="button" className="silver-btn text-sm" disabled={busy} onClick={() => onSaveDetails(buildSubmission())}>{t.save}</button>
+            <button type="button" className="silver-btn text-sm" disabled={busy} onClick={() => onOrder(buildSubmission())}>{t.order}</button>
             <button type="button" className="red-text-btn text-sm" disabled={busy} onClick={onClose}>{t.close}</button>
           </div>
         </section>
@@ -241,7 +376,7 @@ export default function CustomerScreen({
         value={values[activeField]}
         lang={lang}
         onChange={(next) => updateField(activeField, next)}
-        onEnter={commitOrder}
+        onEnter={() => onOrder(buildSubmission())}
       />
     </main>
   )
