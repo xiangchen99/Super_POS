@@ -301,3 +301,81 @@ fn checkout_accepts_a_tax_rate_with_three_decimal_places() {
     assert_eq!(order.saved.ticket.totals.tax, Cents(1_775));
     assert_eq!(order.saved.ticket.tax_milli_percent, 8_875);
 }
+
+#[test]
+fn bilingual_menu_names_survive_checkout_and_reopen() {
+    let directory = tempdir().unwrap();
+    let path = directory.path().join("bilingual.sqlite3");
+    let mut register = Register::open(&path, true).unwrap();
+    let view = register.view().unwrap();
+    assert_eq!(
+        view.catalog.categories[0].name_zh.as_deref(),
+        Some("招牌推荐")
+    );
+    let item = view
+        .catalog
+        .items
+        .iter()
+        .find(|item| !item.groups.is_empty())
+        .unwrap();
+    let item_zh = item.name_zh.clone();
+    let rice = &item.groups[0].options[1];
+    let rice_zh = rice.name_zh.clone();
+    let id = view.draft.id;
+
+    edit(
+        &mut register,
+        DraftEdit::Add {
+            item_id: item.id,
+            options: vec![rice.id],
+        },
+    );
+    let total = register.view().unwrap().draft_totals.total;
+    let paid = apply_order(
+        &mut register,
+        Action::TakeCash {
+            id,
+            expected_total: total,
+            received: Cents(2_000),
+        },
+    );
+    assert_eq!(paid.saved.ticket.lines[0].name_zh, item_zh);
+    assert_eq!(paid.saved.ticket.lines[0].modifiers[0].name_zh, rice_zh);
+
+    // Strip name_zh to verify backward compatibility with single-language catalogs.
+    let mut catalog = register.view().unwrap().catalog;
+    for category in &mut catalog.categories {
+        category.name_zh = None;
+    }
+    for entry in &mut catalog.items {
+        entry.name_zh = None;
+        for group in &mut entry.groups {
+            group.name_zh = None;
+            for option in &mut group.options {
+                option.name_zh = None;
+            }
+        }
+    }
+    register.apply(Action::SaveCatalog { catalog }).unwrap();
+
+    // Empty Some("") must be rejected by validation.
+    let mut bad_catalog = register.view().unwrap().catalog;
+    bad_catalog.categories[0].name_zh = Some("   ".into());
+    assert!(
+        register
+            .apply(Action::SaveCatalog {
+                catalog: bad_catalog
+            })
+            .is_err()
+    );
+    drop(register);
+
+    let reopened = Register::open(&path, false).unwrap();
+    let history = reopened.history(None).unwrap();
+    assert_eq!(history[0].saved.ticket.lines[0].name_zh, item_zh);
+    assert_eq!(
+        history[0].saved.ticket.lines[0].modifiers[0].name_zh,
+        rice_zh
+    );
+    assert_eq!(reopened.view().unwrap().catalog.categories[0].name_zh, None);
+}

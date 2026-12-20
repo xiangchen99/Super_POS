@@ -3,6 +3,7 @@
 use std::{
     path::PathBuf,
     sync::{Arc, Mutex},
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 use golden_dragon_core::{Action, Error, Mutation, Order, Register, RegisterView, Result};
@@ -82,6 +83,34 @@ async fn save_backup(
 }
 
 #[tauri::command]
+async fn backup_before_update(
+    state: State<'_, DesktopRegister>,
+) -> std::result::Result<String, String> {
+    let backup_dir = state
+        .path
+        .parent()
+        .ok_or_else(|| "The register data folder is missing.".to_string())?
+        .join("backups");
+    let stem = if state.demo { "demo" } else { "register" };
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    std::fs::create_dir_all(&backup_dir).map_err(|error| report_error(Error::File(error)))?;
+    let mut candidate = backup_dir.join(format!("{stem}-pre-update-{stamp}.sqlite3"));
+    let mut suffix = 1u32;
+    while candidate.exists() {
+        candidate = backup_dir.join(format!("{stem}-pre-update-{stamp}-{suffix}.sqlite3"));
+        suffix += 1;
+    }
+    let display = candidate.display().to_string();
+    state
+        .run(move |register| register.backup(&candidate))
+        .await?;
+    Ok(display)
+}
+
+#[tauri::command]
 fn register_is_demo(state: State<'_, DesktopRegister>) -> bool {
     state.demo
 }
@@ -89,6 +118,11 @@ fn register_is_demo(state: State<'_, DesktopRegister>) -> bool {
 #[tauri::command]
 fn register_path(state: State<'_, DesktopRegister>) -> String {
     state.path.display().to_string()
+}
+
+#[tauri::command]
+fn app_version() -> &'static str {
+    env!("CARGO_PKG_VERSION")
 }
 
 fn main() {
@@ -100,6 +134,8 @@ fn main() {
             }
         }))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let demo = std::env::args_os().any(|arg| arg == "--demo");
             let directory = app.path().app_local_data_dir()?;
@@ -120,8 +156,10 @@ fn main() {
             register_apply,
             order_history,
             save_backup,
+            backup_before_update,
             register_is_demo,
-            register_path
+            register_path,
+            app_version
         ])
         .run(tauri::generate_context!())
         .expect("could not start Golden Dragon POS");

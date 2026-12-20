@@ -43,6 +43,31 @@ When a pending card payment reopens, check the separate terminal for its last tr
 4. Copy the backup to the original database path. Use the exact filename shown in the app. The live file is `register.sqlite3` and the demo file is `demo.sqlite3`.
 5. Start the app in the matching mode. Check **Pickups** and **Orders** before you resume sales.
 
+## Remote updates (GitHub Releases)
+
+Deployed registers can update themselves from public GitHub Releases via **Data Manager → Check for Updates** (**数据管理 → 检查更新**). The updater automatically detects Windows (NSIS), macOS (Apple Silicon), or Linux (AppImage), saves a pre-update SQLite backup into `<app_local_data_dir>/backups/`, and leaves `register.sqlite3` and `demo.sqlite3` untouched. Updates are blocked while a card payment is pending.
+
+One-time setup:
+
+1. Generate a signing key pair from `my-pos-app`:
+   ```sh
+   npm run tauri -- signer generate -w ~/.tauri/golden-dragon.key
+   ```
+2. Copy the contents of `~/.tauri/golden-dragon.key.pub` into `plugins.updater.pubkey` in `my-pos-app/src-tauri/tauri.conf.json`.
+3. In your GitHub repository settings under **Secrets and variables → Actions**, add:
+   - `TAURI_SIGNING_PRIVATE_KEY` (contents of `~/.tauri/golden-dragon.key`)
+   - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` (the password you chose, if any)
+
+To publish a new release:
+
+1. Bump the version in `my-pos-app/package.json`, `my-pos-app/src-tauri/Cargo.toml`, and `my-pos-app/src-tauri/tauri.conf.json`.
+2. Commit the changes, then tag and push:
+   ```sh
+   git tag v0.2.0
+   git push origin main v0.2.0
+   ```
+3. The **Release** GitHub Actions workflow builds and signs installers for all three platforms and publishes them along with `latest.json`.
+
 ## Verify locally
 
 Run these commands from `my-pos-app`.

@@ -1,19 +1,23 @@
 import { useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import mark from '../src-tauri/icons/icon.png'
-import Checkout, { ModifierDialog } from './Checkout'
+import Checkout, { CondimentScreen, FunctionDialog } from './Checkout'
 import type { CheckoutTarget } from './Checkout'
+import CustomerScreen from './CustomerScreen'
 import Dialog from './Dialog'
+import HomeScreen from './HomeScreen'
 import MenuEditor from './MenuEditor'
-import { OrderHistory, PickupQueue, PrintDocument } from './Orders'
+import { OrderDetailScreen, PrintDocument, SearchOrdersScreen } from './Orders'
+import type { OrderStatusFilter } from './Orders'
 import { CardDialog, PaymentDialog, SaleDialog } from './Payment'
 import type { DocumentKind } from './Payment'
 import type { Action, Catalog, Cents, DraftEdit, MenuItem, Order, Register } from './contracts'
-import { applyAction, backUp, messageFor, nextId, registerIsDemo, registerPath, registerView } from './register'
+import { STRINGS, loadLang, saveLang } from './i18n'
+import type { Lang } from './i18n'
+import { appVersion, applyAction, backUp, messageFor, nextId, registerIsDemo, registerPath, registerView } from './register'
 
-type Page = 'checkout' | 'pickups' | 'orders' | 'menu'
+type Page = 'home' | 'checkout' | 'condiments' | 'customer' | 'search' | 'orderDetail' | 'menu'
 type Modal =
-  | { kind: 'modifiers'; item: MenuItem }
+  | { kind: 'function' }
   | { kind: 'pay'; target: CheckoutTarget }
   | { kind: 'card'; order: Order; recovery: boolean }
   | { kind: 'sale'; order: Order }
@@ -29,7 +33,13 @@ export default function App() {
   const current = useRef<Register | null>(null)
   const [demo, setDemo] = useState(false)
   const [path, setPath] = useState('')
-  const [page, setPage] = useState<Page>('checkout')
+  const [version, setVersion] = useState('')
+  const [lang, setLang] = useState<Lang>(() => loadLang())
+  const [page, setPage] = useState<Page>('home')
+  const [searchStatus, setSearchStatus] = useState<OrderStatusFilter>('unpaid')
+  const [condimentItem, setCondimentItem] = useState<MenuItem | null>(null)
+  const [selectedOrder, setSelectedOrder] = useState<Order | null>(null)
+  const [detailReturnPage, setDetailReturnPage] = useState<Page>('search')
   const [modal, setModal] = useState<Modal | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -39,17 +49,44 @@ export default function App() {
   const [historyRevision, setHistoryRevision] = useState(0)
   const [printDocument, setPrintDocument] = useState<{ order: Order; kind: DocumentKind } | null>(null)
 
+  const t = STRINGS[lang]
+
   function updateRegister(next: Register) {
     current.current = next
     setRegister(next)
   }
 
+  function toggleLang() {
+    setLang((cur) => {
+      const next: Lang = cur === 'en' ? 'zh' : 'en'
+      saveLang(next)
+      return next
+    })
+  }
+
+  function showNotice(message: string) {
+    setError(null)
+    setNotice(message)
+  }
+
+  useEffect(() => {
+    if (!notice) return
+    const timer = window.setTimeout(() => setNotice(null), 3200)
+    return () => window.clearTimeout(timer)
+  }, [notice])
+
   async function loadRegister() {
     setError(null)
     try {
-      const [initial, isDemo, dataPath] = await Promise.all([registerView(), registerIsDemo(), registerPath()])
+      const [initial, isDemo, dataPath, currentVersion] = await Promise.all([
+        registerView(),
+        registerIsDemo(),
+        registerPath(),
+        appVersion()
+      ])
       setDemo(isDemo)
       setPath(dataPath)
+      setVersion(currentVersion)
       updateRegister(initial)
       const pending = initial.openOrders.find((order) => order.status.kind === 'cardPending')
       if (pending) setModal({ kind: 'card', order: pending, recovery: true })
@@ -58,7 +95,9 @@ export default function App() {
     }
   }
 
-  useEffect(() => { void loadRegister() }, [])
+  useEffect(() => {
+    void loadRegister()
+  }, [])
 
   useEffect(() => {
     const clearPrint = () => setPrintDocument(null)
@@ -68,12 +107,15 @@ export default function App() {
 
   function dispatch(action: Action) {
     const result = queue.current.then(async () => {
-      const result = await applyAction(action)
-      updateRegister(result.register)
-      if (result.order) setHistoryRevision((revision) => revision + 1)
-      return result.order
+      const output = await applyAction(action)
+      updateRegister(output.register)
+      if (output.order) setHistoryRevision((revision) => revision + 1)
+      return output.order
     })
-    queue.current = result.then(() => undefined, () => undefined)
+    queue.current = result.then(
+      () => undefined,
+      () => undefined
+    )
     return result
   }
 
@@ -106,8 +148,9 @@ export default function App() {
     if (busyNow.current || !current.current) return
     setError(null)
     setNotice(null)
-    void dispatch({ kind: 'editDraft', id: current.current.draft.id, edit: change })
-      .catch((reason: unknown) => setError(messageFor(reason)))
+    void dispatch({ kind: 'editDraft', id: current.current.draft.id, edit: change }).catch((reason: unknown) =>
+      setError(messageFor(reason))
+    )
   }
 
   function open(next: Modal) {
@@ -139,20 +182,39 @@ export default function App() {
     commit(async () => print(order, kind))
   }
 
-  function finish() {
+  function openSearch(status: OrderStatusFilter) {
+    setSearchStatus(status)
+    navigate('search')
+  }
+
+  function openWalkIn() {
     commit(async () => {
-      const latest = current.current
-      if (!latest || !latest.draft.lines.length) return
-      const { draft, draftTotals } = latest
-      if (draft.details.kind === 'walkIn') {
-        open({ kind: 'pay', target: { id: draft.id, total: draftTotals.total } })
-      } else {
-        const order = await dispatch({ kind: 'submitPickup', id: draft.id })
-        if (!order) return
-        setNotice(`Pickup #${order.number} saved. Reprint the kitchen ticket from Pickups.`)
-        print(order, 'kitchen')
-      }
+      if (!current.current) return
+      await dispatch({ kind: 'editDraft', id: current.current.draft.id, edit: { kind: 'walkIn' } })
+      navigate('checkout')
     })
+  }
+
+  function openTel() {
+    commit(async () => {
+      if (!current.current) return
+      await dispatch({ kind: 'editDraft', id: current.current.draft.id, edit: { kind: 'phonePickup' } })
+      navigate('customer')
+    })
+  }
+
+  function openHomePayment() {
+    if (!current.current) return
+    const pending = current.current.openOrders.find((order) => order.status.kind === 'cardPending')
+    if (pending) {
+      open({ kind: 'card', order: pending, recovery: true })
+      return
+    }
+    if (current.current.draft.lines.length > 0 && current.current.catalog.taxMilliPercent !== null) {
+      open({ kind: 'pay', target: { id: current.current.draft.id, total: current.current.draftTotals.total } })
+      return
+    }
+    openSearch('unpaid')
   }
 
   function openPayment(order: Order) {
@@ -160,17 +222,60 @@ export default function App() {
     if (order.status.kind === 'unpaid') open({ kind: 'pay', target: checkoutTarget(order) })
   }
 
+  function openDetail(order: Order, returnTo: Page) {
+    setSelectedOrder(order)
+    setDetailReturnPage(returnTo)
+    navigate('orderDetail')
+  }
+
+  function payDraft() {
+    const latest = current.current
+    if (!latest || !latest.draft.lines.length || latest.catalog.taxMilliPercent === null) return
+    open({ kind: 'pay', target: { id: latest.draft.id, total: latest.draftTotals.total } })
+  }
+
+  function sendOrder() {
+    commit(async () => {
+      const latest = current.current
+      if (!latest || !latest.draft.lines.length) return
+      if (latest.draft.details.kind === 'walkIn') {
+        open({ kind: 'pay', target: { id: latest.draft.id, total: latest.draftTotals.total } })
+      } else {
+        const order = await dispatch({ kind: 'submitPickup', id: latest.draft.id })
+        if (!order) return
+        setNotice(t.checkout.pickupSaved(order.number))
+        print(order, 'kitchen')
+      }
+    })
+  }
+
+  function saveTicket() {
+    const latest = current.current
+    if (!latest) return
+    if (latest.draft.details.kind === 'phonePickup' && latest.draft.lines.length > 0) {
+      sendOrder()
+    } else {
+      showNotice(t.checkout.draftSaved)
+    }
+  }
+
   function payCash(target: CheckoutTarget, received: Cents) {
     commit(async () => {
       const order = await dispatch({ kind: 'takeCash', id: target.id, expectedTotal: target.total, received })
-      if (order) open({ kind: 'sale', order })
+      if (order) {
+        if (selectedOrder?.id === order.id) setSelectedOrder(order)
+        open({ kind: 'sale', order })
+      }
     })
   }
 
   function beginCard(target: CheckoutTarget) {
     commit(async () => {
       const order = await dispatch({ kind: 'beginCard', id: target.id, expectedTotal: target.total, attemptId: nextId() })
-      if (order) open({ kind: 'card', order, recovery: false })
+      if (order) {
+        if (selectedOrder?.id === order.id) setSelectedOrder(order)
+        open({ kind: 'card', order, recovery: false })
+      }
     })
   }
 
@@ -179,133 +284,316 @@ export default function App() {
     const attemptId = order.status.attemptId
     commit(async () => {
       const resolved = await dispatch({ kind: 'resolveCard', id: order.id, attemptId, approved })
-      if (resolved) open(approved ? { kind: 'sale', order: resolved } : { kind: 'pay', target: checkoutTarget(resolved) })
+      if (resolved) {
+        if (selectedOrder?.id === resolved.id) setSelectedOrder(resolved)
+        open(approved ? { kind: 'sale', order: resolved } : { kind: 'pay', target: checkoutTarget(resolved) })
+      }
     })
   }
 
   function saveMenu(catalog: Catalog) {
     commit(async () => {
       await dispatch({ kind: 'saveCatalog', catalog })
-      setNotice('Menu saved.')
+      setNotice(t.menu.savedNotice)
     })
   }
 
   function backup() {
     commit(async () => {
-      if (await backUp()) setNotice('Register backup saved.')
+      if (await backUp()) setNotice(t.menu.backupSavedNotice)
     })
   }
 
   if (!register) {
     return (
-      <main className="start-screen">
-        <img src={mark} alt="" />
-        <h1>Golden Dragon POS</h1>
-        {error
-          ? <><p role="alert">{error}</p><button type="button" onClick={() => void loadRegister()}>Retry</button></>
-          : <p role="status">Opening the register…</p>}
+      <main className="pos-start">
+        <h1>{t.brand}</h1>
+        {error ? (
+          <>
+            <p className="pos-alert" role="alert">
+              {error}
+            </p>
+            <button type="button" className="green-tile start-retry" onClick={() => void loadRegister()}>
+              {t.retry}
+            </button>
+          </>
+        ) : (
+          <p role="status">{t.openingRegister}</p>
+        )}
       </main>
     )
   }
 
-  const pickupCount = register.openOrders.filter((order) => order.ticket.details.kind === 'phonePickup').length
   const pending = register.openOrders.find((order) => order.status.kind === 'cardPending')
-  const navigation: [Page, string][] = [['checkout', 'Checkout'], ['pickups', 'Pickups'], ['orders', 'Orders'], ['menu', 'Menu']]
-  const orderActions = { busy, pay: openPayment, print: printManually, cancel: (order: Order) => open({ kind: 'cancel', order }) }
-  const dialogProps = { busy, error, close }
+  const unpaidCount = register.openOrders.length
+  const dialogProps = { lang, busy, error, close }
 
   return (
     <>
-      <div className="app">
-        <header className="topbar">
-          <div className="topbar-content">
-            <div className="brand"><img src={mark} alt="" /><span>Golden Dragon</span></div>
-            <nav aria-label="Register">
-              {navigation.map(([id, label]) => (
-                <button type="button" key={id} aria-current={page === id ? 'page' : undefined}
-                  onClick={() => navigate(id)} disabled={busy}>
-                  {label}
-                  {id === 'pickups' && pickupCount > 0 && <span className="pickup-count">{pickupCount}</span>}
-                </button>
-              ))}
-            </nav>
-            {demo && <span className="demo-label">Demo register</span>}
-          </div>
-        </header>
-
-        {(pending || (error && !modal) || notice) && (
-          <div className="messages">
-            {pending && (
-              <div className="pending-banner">
-                <span>Card payment pending on order #{pending.number}.</span>
-                <button type="button" onClick={() => openPayment(pending)} disabled={busy}>Check payment</button>
-              </div>
-            )}
-            {error && !modal && <p className="alert" role="alert">{error}</p>}
-            {notice && <p className="notice" role="status">{notice}</p>}
+      <div className="pos-shell">
+        {pending && page !== 'home' && (
+          <div className="pos-pending-bar">
+            <span>{t.payment.pendingBanner(pending.number)}</span>
+            <button type="button" className="orange-tab-btn active" onClick={() => openPayment(pending)} disabled={busy}>
+              {t.payment.checkPayment}
+            </button>
           </div>
         )}
 
-        {page === 'checkout' && <Checkout register={register} busy={busy} edit={edit}
-          chooseModifiers={(item) => open({ kind: 'modifiers', item })} reset={() => open({ kind: 'clear' })}
-          finish={finish} openMenu={() => navigate('menu')} />}
-        {page === 'pickups' && <PickupQueue orders={register.openOrders} {...orderActions} />}
-        {page === 'orders' && <OrderHistory refresh={historyRevision} {...orderActions} />}
-        <div className="menu-page" hidden={page !== 'menu'}>
-          <MenuEditor catalog={register.catalog} busy={busy} path={path} save={saveMenu} backup={backup} />
+        {error && !modal && (
+          <div className="pos-toast pos-toast-error" role="alert">
+            <span>{error}</span>
+            <button type="button" onClick={() => setError(null)}>
+              ×
+            </button>
+          </div>
+        )}
+        {notice && (
+          <div className="pos-toast pos-toast-notice" role="status">
+            <span>{notice}</span>
+          </div>
+        )}
+
+        {page === 'home' && (
+          <HomeScreen
+            lang={lang}
+            demo={demo}
+            busy={busy}
+            unpaidCount={unpaidCount}
+            hasDraft={register.draft.lines.length > 0 || register.draft.details.kind === 'phonePickup'}
+            toggleLang={toggleLang}
+            onWalkIn={openWalkIn}
+            onTel={openTel}
+            onSearch={() => openSearch('unpaid')}
+            onChangeOrder={() => openSearch('unpaid')}
+            onPayment={openHomePayment}
+            onReports={() => openSearch('paid')}
+            onDataManager={() => navigate('menu')}
+            onClear={() => open({ kind: 'clear' })}
+            onNotice={showNotice}
+          />
+        )}
+
+        {page === 'checkout' && (
+          <Checkout
+            register={register}
+            lang={lang}
+            busy={busy}
+            edit={edit}
+            chooseModifiers={(item) => {
+              setCondimentItem(item)
+              navigate('condiments')
+            }}
+            openCondiments={() => {
+              setCondimentItem(null)
+              navigate('condiments')
+            }}
+            openFunction={() => open({ kind: 'function' })}
+            openCustomer={() => navigate('customer')}
+            openSearch={() => openSearch('unpaid')}
+            openHome={() => navigate('home')}
+            openMenu={() => navigate('menu')}
+            reset={() => open({ kind: 'clear' })}
+            saveTicket={saveTicket}
+            sendOrder={sendOrder}
+            payTicket={payDraft}
+            printTicket={() => showNotice(t.checkout.noTicketToPrint)}
+            toggleLang={toggleLang}
+            onNotice={showNotice}
+          />
+        )}
+
+        {page === 'condiments' && (
+          <CondimentScreen
+            register={register}
+            item={condimentItem}
+            lang={lang}
+            busy={busy}
+            error={error}
+            edit={edit}
+            addWithOptions={(item, options) =>
+              commit(async () => {
+                await dispatch({
+                  kind: 'editDraft',
+                  id: register.draft.id,
+                  edit: { kind: 'add', itemId: item.id, options }
+                })
+                setCondimentItem(null)
+                navigate('checkout')
+              })
+            }
+            onExit={() => {
+              setCondimentItem(null)
+              navigate('home')
+            }}
+            toggleLang={toggleLang}
+            onOrderTypeClick={() => navigate('customer')}
+            close={() => {
+              setCondimentItem(null)
+              navigate('checkout')
+            }}
+            onNotice={showNotice}
+          />
+        )}
+
+        {page === 'customer' && (
+          <CustomerScreen
+            draft={register.draft}
+            lang={lang}
+            busy={busy}
+            onSaveDetails={(details) =>
+              commit(async () => {
+                if (register.draft.details.kind === 'walkIn') {
+                  await dispatch({ kind: 'editDraft', id: register.draft.id, edit: { kind: 'phonePickup' } })
+                }
+                await dispatch({ kind: 'editDraft', id: register.draft.id, edit: { kind: 'pickupDetails', ...details } })
+              })
+            }
+            onOrder={(details) =>
+              commit(async () => {
+                if (register.draft.details.kind === 'walkIn') {
+                  await dispatch({ kind: 'editDraft', id: register.draft.id, edit: { kind: 'phonePickup' } })
+                }
+                await dispatch({ kind: 'editDraft', id: register.draft.id, edit: { kind: 'pickupDetails', ...details } })
+                navigate('checkout')
+              })
+            }
+            onViewOrder={(order) => openDetail(order, 'customer')}
+            onClose={() => navigate('home')}
+            onNotice={showNotice}
+          />
+        )}
+
+        {page === 'search' && (
+          <SearchOrdersScreen
+            lang={lang}
+            busy={busy}
+            refresh={historyRevision}
+            initialStatus={searchStatus}
+            onSelectOrder={(order) => openDetail(order, 'search')}
+            onClose={() => navigate('home')}
+            onNotice={showNotice}
+          />
+        )}
+
+        {page === 'orderDetail' && selectedOrder && (
+          <OrderDetailScreen
+            order={selectedOrder}
+            lang={lang}
+            busy={busy}
+            demo={demo}
+            pay={openPayment}
+            print={printManually}
+            cancel={(order) => open({ kind: 'cancel', order })}
+            close={() => navigate(detailReturnPage)}
+            onNotice={showNotice}
+          />
+        )}
+
+        <div className="menu-page-wrap" hidden={page !== 'menu'}>
+          <MenuEditor
+            catalog={register.catalog}
+            lang={lang}
+            busy={busy}
+            path={path}
+            version={version}
+            hasPendingCard={pending !== undefined}
+            save={saveMenu}
+            backup={backup}
+            close={() => navigate('home')}
+          />
         </div>
 
-        {modal?.kind === 'modifiers' && (
-          <ModifierDialog item={modal.item} {...dialogProps} add={(options) => commit(async () => {
-            await dispatch({
-              kind: 'editDraft', id: register.draft.id, edit: { kind: 'add', itemId: modal.item.id, options }
-            })
-            close()
-          })} />
+        {modal?.kind === 'function' && (
+          <FunctionDialog
+            lang={lang}
+            busy={busy}
+            close={close}
+            openCustomer={() => navigate('customer')}
+            onNotice={showNotice}
+          />
         )}
+
         {modal?.kind === 'pay' && (
-          <PaymentDialog key={modal.target.id} target={modal.target} {...dialogProps}
-            takeCash={(received) => payCash(modal.target, received)} beginCard={() => beginCard(modal.target)}
-            cardUnavailable={pending !== undefined} />
+          <PaymentDialog
+            key={modal.target.id}
+            target={modal.target}
+            {...dialogProps}
+            takeCash={(received) => payCash(modal.target, received)}
+            beginCard={() => beginCard(modal.target)}
+            cardUnavailable={pending !== undefined}
+          />
         )}
+
         {modal?.kind === 'card' && (
-          <CardDialog order={modal.order} recovery={modal.recovery} {...dialogProps}
-            resolve={(approved) => resolveCard(modal.order, approved)} />
+          <CardDialog
+            order={modal.order}
+            recovery={modal.recovery}
+            {...dialogProps}
+            resolve={(approved) => resolveCard(modal.order, approved)}
+          />
         )}
+
         {modal?.kind === 'sale' && <SaleDialog order={modal.order} print={printManually} {...dialogProps} />}
+
         {modal?.kind === 'clear' && (
-          <Dialog title="Clear this ticket?" onClose={close} busy={busy} error={error}>
-            <div className="dialog-body">
-              <p>This removes the items and pickup details from the current ticket.</p>
-              <div className="dialog-actions">
-                <button type="button" data-autofocus onClick={close} disabled={busy}>Keep ticket</button>
-                <button type="button" className="primary" disabled={busy} onClick={() => commit(async () => {
-                  await dispatch({ kind: 'resetDraft', id: register.draft.id })
-                  close()
-                })}>Clear ticket</button>
+          <Dialog title={t.dialogs.clearTitle} onClose={close} busy={busy} error={error}>
+            <div className="pos-dialog-body">
+              <p>{t.dialogs.clearBody}</p>
+              <div className="pos-dialog-actions">
+                <button type="button" className="silver-btn dlg-btn" data-autofocus onClick={close} disabled={busy}>
+                  {t.dialogs.keepTicket}
+                </button>
+                <button
+                  type="button"
+                  className="red-pos-btn dlg-btn"
+                  disabled={busy}
+                  onClick={() =>
+                    commit(async () => {
+                      await dispatch({ kind: 'resetDraft', id: register.draft.id })
+                      close()
+                    })
+                  }
+                >
+                  {t.dialogs.clearTicket}
+                </button>
               </div>
             </div>
           </Dialog>
         )}
+
         {modal?.kind === 'cancel' && (
-          <Dialog title={`Cancel order #${modal.order.number}?`} onClose={close} busy={busy} error={error}>
-            <div className="dialog-body">
-              <p>{modal.order.ticket.details.kind === 'phonePickup'
-                ? 'Tell the kitchen if it already has the printed ticket.'
-                : 'The unpaid order will stay in Orders as cancelled.'}</p>
-              <div className="dialog-actions">
-                <button type="button" data-autofocus onClick={close} disabled={busy}>Keep order</button>
-                <button type="button" className="primary" disabled={busy} onClick={() => commit(async () => {
-                  const order = await dispatch({ kind: 'cancelOrder', id: modal.order.id })
-                  close()
-                  if (order) setNotice(`Order #${order.number} cancelled.`)
-                })}>Cancel order</button>
+          <Dialog title={t.dialogs.cancelTitle(modal.order.number)} onClose={close} busy={busy} error={error}>
+            <div className="pos-dialog-body">
+              <p>{modal.order.ticket.details.kind === 'phonePickup' ? t.dialogs.cancelBodyPickup : t.dialogs.cancelBodyWalkIn}</p>
+              <div className="pos-dialog-actions">
+                <button type="button" className="silver-btn dlg-btn" data-autofocus onClick={close} disabled={busy}>
+                  {t.dialogs.keepOrder}
+                </button>
+                <button
+                  type="button"
+                  className="red-pos-btn dlg-btn"
+                  disabled={busy}
+                  onClick={() =>
+                    commit(async () => {
+                      const order = await dispatch({ kind: 'cancelOrder', id: modal.order.id })
+                      close()
+                      if (order) {
+                        if (selectedOrder?.id === order.id) setSelectedOrder(order)
+                        setNotice(t.dialogs.cancelledNotice(order.number))
+                      }
+                    })
+                  }
+                >
+                  {t.dialogs.cancelOrder}
+                </button>
               </div>
             </div>
           </Dialog>
         )}
       </div>
-      {printDocument && <PrintDocument {...printDocument} demo={demo} />}
+
+      {printDocument && <PrintDocument {...printDocument} demo={demo} lang={lang} />}
     </>
   )
 }

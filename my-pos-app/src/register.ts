@@ -5,6 +5,8 @@ import type { Action, Cents, Line, Mutation, Order, Register } from './contracts
 export const registerView = (): Promise<Register> => invoke('register_view')
 export const registerIsDemo = (): Promise<boolean> => invoke('register_is_demo')
 export const registerPath = (): Promise<string> => invoke('register_path')
+export const appVersion = (): Promise<string> => invoke('app_version')
+export const backupBeforeUpdate = (): Promise<string> => invoke('backup_before_update')
 export const applyAction = (action: Action): Promise<Mutation> => invoke('register_apply', { action })
 export const orderHistory = (before: number | null): Promise<Order[]> => invoke('order_history', { before })
 

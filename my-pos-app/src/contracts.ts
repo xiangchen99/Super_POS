@@ -4,17 +4,20 @@ export type Cents = number
 export interface Category {
   id: string
   name: string
+  nameZh?: string
 }
 
 export interface ModifierOption {
   id: string
   name: string
+  nameZh?: string
   price: Cents
 }
 
 export interface ModifierGroup {
   id: string
   name: string
+  nameZh?: string
   required: boolean
   options: ModifierOption[]
 }
@@ -23,6 +26,7 @@ export interface MenuItem {
   id: string
   categoryId: string
   name: string
+  nameZh?: string
   price: Cents
   taxable: boolean
   soldOut: boolean
@@ -45,9 +49,10 @@ export interface Line {
   id: string
   itemId: string
   name: string
+  nameZh?: string
   unitPrice: Cents
   taxable: boolean
-  modifiers: { name: string; price: Cents }[]
+  modifiers: { name: string; nameZh?: string; price: Cents }[]
   quantity: number
 }
 

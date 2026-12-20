@@ -6,10 +6,11 @@ interface Props {
   onClose: () => void
   busy?: boolean
   error?: string | null
+  className?: string
   children: ReactNode
 }
 
-export default function Dialog({ title, onClose, busy, error, children }: Props) {
+export default function Dialog({ title, onClose, busy, error, className, children }: Props) {
   const ref = useRef<HTMLDialogElement>(null)
   const focused = useRef(false)
   const titleId = useId()
@@ -33,15 +34,26 @@ export default function Dialog({ title, onClose, busy, error, children }: Props)
   }, [busy])
 
   return (
-    <dialog ref={ref} aria-labelledby={titleId} onCancel={(event) => {
-      event.preventDefault()
-      if (!busy) onClose()
-    }}>
-      <header className="dialog-header">
+    <dialog
+      ref={ref}
+      className={className ? `pos-dialog ${className}` : 'pos-dialog'}
+      aria-labelledby={titleId}
+      onCancel={(event) => {
+        event.preventDefault()
+        if (!busy) onClose()
+      }}
+    >
+      <header className="pos-dialog-header">
         <h2 id={titleId}>{title}</h2>
-        <button type="button" className="close-button" aria-label="Close dialog" onClick={onClose} disabled={busy}>×</button>
+        <button type="button" className="pos-dialog-x" aria-label="Close" onClick={onClose} disabled={busy}>
+          ×
+        </button>
       </header>
-      {error && <p role="alert" className="alert">{error}</p>}
+      {error && (
+        <p role="alert" className="pos-alert">
+          {error}
+        </p>
+      )}
       {children}
     </dialog>
   )

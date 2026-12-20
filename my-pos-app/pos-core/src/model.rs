@@ -29,9 +29,12 @@ pub struct Catalog {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Category {
     pub id: Uuid,
     pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name_zh: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -40,6 +43,8 @@ pub struct MenuItem {
     pub id: Uuid,
     pub category_id: Uuid,
     pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name_zh: Option<String>,
     pub price: Cents,
     pub taxable: bool,
     pub sold_out: bool,
@@ -47,17 +52,23 @@ pub struct MenuItem {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ModifierGroup {
     pub id: Uuid,
     pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name_zh: Option<String>,
     pub required: bool,
     pub options: Vec<ModifierOption>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ModifierOption {
     pub id: Uuid,
     pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name_zh: Option<String>,
     pub price: Cents,
 }
 
@@ -73,12 +84,14 @@ impl Catalog {
         let mut categories = HashSet::new();
         for category in &self.categories {
             validate_name(&category.name)?;
+            validate_optional_name(category.name_zh.as_deref())?;
             insert_id(&mut categories, category.id)?;
         }
 
         let mut items = HashSet::new();
         for item in &self.items {
             validate_name(&item.name)?;
+            validate_optional_name(item.name_zh.as_deref())?;
             validate_price(item.price)?;
             insert_id(&mut items, item.id)?;
             if !categories.contains(&item.category_id) {
@@ -91,12 +104,14 @@ impl Catalog {
             let mut options = HashSet::new();
             for group in &item.groups {
                 validate_name(&group.name)?;
+                validate_optional_name(group.name_zh.as_deref())?;
                 insert_id(&mut groups, group.id)?;
                 if group.options.is_empty() {
                     return Err(Error::rule("Every modifier group needs an option."));
                 }
                 for option in &group.options {
                     validate_name(&option.name)?;
+                    validate_optional_name(option.name_zh.as_deref())?;
                     validate_price(option.price)?;
                     insert_id(&mut options, option.id)?;
                 }
@@ -116,6 +131,13 @@ impl Catalog {
 fn validate_name(name: &str) -> Result<()> {
     if name.trim().is_empty() || name.chars().count() > 80 {
         return Err(Error::rule("Enter a name between 1 and 80 characters."));
+    }
+    Ok(())
+}
+
+fn validate_optional_name(name: Option<&str>) -> Result<()> {
+    if let Some(value) = name {
+        validate_name(value)?;
     }
     Ok(())
 }
@@ -168,6 +190,8 @@ pub struct Line {
     pub id: Uuid,
     pub item_id: Uuid,
     pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name_zh: Option<String>,
     pub unit_price: Cents,
     pub taxable: bool,
     pub modifiers: Vec<SelectedModifier>,
@@ -175,8 +199,11 @@ pub struct Line {
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SelectedModifier {
     pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name_zh: Option<String>,
     pub price: Cents,
 }
 
@@ -196,6 +223,7 @@ impl Line {
             match options.as_slice() {
                 [option] => modifiers.push(SelectedModifier {
                     name: option.name.clone(),
+                    name_zh: option.name_zh.clone(),
                     price: option.price,
                 }),
                 [] if !group.required => {}
@@ -216,6 +244,7 @@ impl Line {
             id: Uuid::new_v4(),
             item_id: item.id,
             name: item.name.clone(),
+            name_zh: item.name_zh.clone(),
             unit_price: item.price,
             taxable: item.taxable,
             modifiers,
@@ -226,6 +255,7 @@ impl Line {
     fn matches(&self, other: &Self) -> bool {
         self.item_id == other.item_id
             && self.name == other.name
+            && self.name_zh == other.name_zh
             && self.unit_price == other.unit_price
             && self.taxable == other.taxable
             && self.modifiers == other.modifiers
